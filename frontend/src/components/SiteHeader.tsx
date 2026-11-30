@@ -4,14 +4,14 @@ import { Link } from "react-router-dom";
 import AppLink from "./AppLink";
 import Logo from "./Logo";
 import PencilIcon, { type IconName } from "./PencilIcon";
-import { BRAND } from "../brand";
+import { BRAND, TUTORIAL_URL } from "../brand";
 import { useSession } from "../context/SessionContext";
 
 type Item = { label: string; href: string; icon: IconName; note?: string };
 type Column = { heading: string; items: Item[] };
 type Menu = { label: string; columns: Column[] };
 
-/** Every link goes to a section on the landing page, so nothing here promises a feature that does not exist. */
+/** Links go to a section on the landing page, or to the tutorial website, so nothing here promises a feature that does not exist. */
 const MENUS: Menu[] = [
   { label: "Platform", columns: [
     { heading: "What it does", items: [
@@ -49,6 +49,7 @@ const MENUS: Menu[] = [
   ] },
   { label: "Resources", columns: [
     { heading: "Get started", items: [
+      { label: "Tutorial", href: TUTORIAL_URL, icon: "puzzle", note: "Falcon Scan Academy: practical lessons (new tab)" },
       { label: "How it works", href: "#how", icon: "search" },
       { label: "Try the sample files", href: "#how", icon: "puzzle", note: "Built-in sample application" },
     ] },
@@ -87,7 +88,7 @@ export default function SiteHeader() {
                   <div key={c.heading}>
                     <h4>{c.heading}</h4>
                     {c.items.map((it) => (
-                      <a key={it.label} href={it.href} onClick={() => setOpen(null)}>
+                      <a key={it.label} href={it.href} onClick={() => setOpen(null)} {...(it.href.startsWith("https://") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
                         <span className="ico"><PencilIcon name={it.icon} size={18} /></span>
                         <span>{it.label}{it.note && <small>{it.note}</small>}</span>
                       </a>

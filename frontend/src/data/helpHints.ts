@@ -14,11 +14,13 @@ export type HelpHint = {
   checks: string[];
   notChecked: string[];
   tips?: string[];
+  /** The chapter of the tutorial website that teaches this, once it is written. */
+  lesson?: string;
 };
 
 export const HELP_HINTS: HelpHint[] = [
   {
-    id: "model-driven", name: "Model-driven app", wizardType: "Model-driven app (solution .zip)",
+    id: "model-driven", name: "Model-driven app", wizardType: "Model-driven app (solution .zip)", lesson: "model-driven-apps",
     need: "The Power Platform solution that holds the app, exported as a .zip file. Keep it zipped. You do not need the source code separately.",
     steps: [
       "Go to make.powerapps.com and select the development environment where the app was built.",

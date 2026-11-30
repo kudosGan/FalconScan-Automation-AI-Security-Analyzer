@@ -2,7 +2,7 @@ import "./Landing.css";
 import AppLink from "../components/AppLink";
 import Logo from "../components/Logo";
 import SiteHeader from "../components/SiteHeader";
-import { BRAND } from "../brand";
+import { BRAND, TUTORIAL_URL } from "../brand";
 import { useSession } from "../context/SessionContext";
 import PencilIcon, { type IconName } from "../components/PencilIcon";
 
@@ -42,7 +42,8 @@ export default function Landing() {
         <p className="statement">{BRAND.statement}</p>
         <p>Find risky triggers and tools, hard-coded secrets, insecure calls and governance gaps in your automations and AI agents, and fix them before they reach production.</p>
         <AppLink className="btn big" to={cta.to}>{cta.text}</AppLink>{" "}
-        <a className="btn big ghost" href="#platforms">See what it scans</a>
+        <a className="btn big ghost" href="#platforms">See what it scans</a>{" "}
+        <a className="btn big ghost" href={TUTORIAL_URL} target="_blank" rel="noopener noreferrer">Tutorial: learn Falcon Scan</a>
       </section>
 
       <section id="platforms" className="band">

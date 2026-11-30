@@ -1,6 +1,7 @@
 import "./HelpHintTab.css";
 import { useState } from "react";
 import { BEFORE_YOU_UPLOAD, HELP_HINTS } from "../../data/helpHints";
+import { TUTORIAL_URL } from "../../brand";
 
 type Props = { onNewApp: () => void; readOnly?: boolean };
 
@@ -20,6 +21,11 @@ export default function HelpHintTab({ onNewApp, readOnly }: Props) {
 
       <article className="help-body">
         <h3>{h.name}</h3>
+        <p className="help-tutorial">
+          <a href={h.lesson ? `${TUTORIAL_URL}#/${h.lesson}` : TUTORIAL_URL} target="_blank" rel="noopener noreferrer">
+            {h.lesson ? "Tutorial: follow the practice lesson" : "Tutorial: open Falcon Scan Academy"}
+          </a> (opens in a new tab)
+        </p>
         <div className="help-need"><b>What Falcon Scan needs</b>{h.need}</div>
 
         <h4>How to get the file</h4>

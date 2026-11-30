@@ -24,3 +24,5 @@
   .help-tab { flex-direction:column; }
   .help-list { flex:0 0 auto; max-height:34%; border-right:0; border-bottom:1px solid #d7dbe5; }
 }
+.help-tutorial { margin:0 0 10px; color:#667085; }
+.help-tutorial a { font-weight:600; }
