@@ -49,7 +49,14 @@ Automatic fixes are limited to changes that are safe and mechanical: `http://` t
 and a Terminate that reports Succeeded on an error path. Secrets, authentication, trigger access and recipients need a human decision,
 so they are listed as "not changed" with the reason. A fixed copy is a file for review; nothing is changed in any environment.
 
-API: `POST /solution/extract` (solution .zip as base64), `POST /fix`, `POST /gate`. In the workbench, drop a solution `.zip` into any file
+A single flow's **Export > Package (.zip)** download works the same way: the flows under `Microsoft.Flow/flows/` are read. This follows the
+usual package layout and is tested on made-up packages, **not yet on a real export**.
+
+If nothing in a `.zip` can be read, or a file type is not supported, Falcon Scan shows a warning that it was **not scanned**. On the command
+line, a named `.zip` with nothing readable ends with exit code 2. When you scan a **folder** (command line or scheduled folder scan), such a
+`.zip` is only noted on the command line, and a scheduled scan does not show it, so the gate can still pass on the other files.
+
+API: `POST /solution/extract` (solution or flow package .zip as base64), `POST /fix`, `POST /gate`. In the workbench, drop a solution `.zip` into any file
 dropzone, right-click a flow for **Generate fixed copy**, and use **Scan > Release gate check**.
 
 ## New scan, SA&A report and POA&M

@@ -2,3 +2,5 @@
 .dropzone.over { border-color:var(--brand); background:#eef2ff; }
 .file-list { list-style:none; padding:0; margin:12px 0; }
 .file-list li { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--line); }
+/* Also used by the new application wizard: a file from which nothing was scanned. */
+.file-warning { margin:10px 0; padding:2px 12px; text-align:left; border:1px solid #d98a12; border-left-width:5px; border-radius:6px; background:#fff8ec; color:#7a4a00; font-weight:600; }

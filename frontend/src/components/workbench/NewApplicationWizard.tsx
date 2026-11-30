@@ -1,6 +1,7 @@
 import "./NewApplicationWizard.css";
 import { useRef, useState } from "react";
 import FileDropzone from "../FileDropzone";
+import "../FileDropzone.css";
 import { expandUploads } from "../../lib/solutionZip";
 import { readFolder } from "../../lib/folderImport";
 import type { FlowFile } from "../../types";
@@ -48,6 +49,7 @@ export default function NewApplicationWizard({ onCancel, onFinish }: Props) {
   const [flows, setFlows] = useState<FlowFile[]>([]);
   const [err, setErr] = useState("");
   const [picked, setPicked] = useState("");
+  const [warnings, setWarnings] = useState<string[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   const dirInput = useRef<HTMLInputElement>(null);
 
@@ -66,9 +68,10 @@ export default function NewApplicationWizard({ onCancel, onFinish }: Props) {
       setWorkingDir(ok.length === 1 ? ok[0].filename : `${ok.length} files selected`);
       if (!name.trim()) setName(ok[0].filename.replace(/\.json$/i, ""));
     }
+    setWarnings(expanded.warnings);
     const extra = expanded.notes.length ? ` ${expanded.notes.join(" ")}` : "";
     setPicked((ok.length ? `${ok.length} flow file(s) loaded${bad.length ? `; not valid JSON: ${bad.join(", ")}` : ""}.`
-                        : `No valid .json file or solution .zip selected${bad.length ? ` (not valid JSON: ${bad.join(", ")})` : ""}.`) + extra);
+                        : `No file was loaded${bad.length ? ` (not valid JSON: ${bad.join(", ")})` : ""}.`) + extra);
     setErr("");
     if (fileInput.current) fileInput.current.value = "";   // allow picking the same file again
   };
@@ -77,6 +80,7 @@ export default function NewApplicationWizard({ onCancel, onFinish }: Props) {
   const onFolder = async (list: FileList | null) => {
     if (!list || list.length === 0) return;
     const got = await readFolder(Array.from(list));
+    setWarnings(got.warnings);
     setFlows((cur) => [...cur.filter((c) => !got.flows.some((r) => r.filename === c.filename)), ...got.flows]);
     setWorkingDir(got.name);
     if (got.flows.length && !name.trim()) setName(got.name);
@@ -131,6 +135,7 @@ export default function NewApplicationWizard({ onCancel, onFinish }: Props) {
                   onChange={(e) => onFiles(e.target.files)} />
               </div>
               {picked && <p className="wiz-note">{picked}</p>}
+              {warnings.length > 0 && <div className="file-warning" role="alert">{warnings.map((w) => <p key={w}>{w}</p>)}</div>}
               <p className="wiz-note muted">"…" picks a whole folder (the browser then asks to confirm the upload; the files go only to your Falcon Scan server). "Files…" picks individual files. A browser cannot show the full disk path, so only the name is shown.</p>
             </>
           ) : (

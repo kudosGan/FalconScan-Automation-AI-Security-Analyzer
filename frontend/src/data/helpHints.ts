@@ -60,10 +60,10 @@ export const HELP_HINTS: HelpHint[] = [
   },
   {
     id: "flows", name: "Power Automate cloud flows", wizardType: "Power Automate cloud flows", lesson: "power-automate",
-    need: "A solution .zip that contains the flows, or the flow definition as a .json file.",
+    need: "A solution .zip or a flow package .zip, or the flow definition as a .json file.",
     steps: [
       "Best: in make.powerapps.com open Solutions, put the flows in a solution (Add existing ▸ Automation ▸ Cloud flow), then export the solution and download the .zip.",
-      "If you only have a flow's Export ▸ Package (.zip) download: unzip it, then upload the definition.json file inside Microsoft.Flow ▸ flows. The package .zip itself is not read yet.",
+      "A flow's Export ▸ Package (.zip) download also works: upload the .zip as it is. If Falcon Scan says nothing could be read, nothing was scanned.",
     ],
     checks: ["Triggers and actions, hard-coded secrets, HTTP use, connectors, data sent to outside and AI services, and connector (DLP) policy when you supply one on the command line or API"],
     notChecked: ["Run history, who owns or shares the flow, what each connection is allowed to do, and desktop flows"],

@@ -61,7 +61,9 @@ export type IssueStatus = "Open" | "In progress" | "Fixed" | "Accepted risk" | "
 export const ISSUE_STATUSES: IssueStatus[] = ["Open", "In progress", "Fixed", "Accepted risk", "Noise"];
 export type IssueState = { status: IssueStatus; comment: string; updatedAt: string };
 
-export type SolutionFlows = { flows: { filename: string; content: unknown }[]; skipped: { file: string; reason: string }[] };
+export type SolutionFlows = { flows: { filename: string; content: unknown }[]; skipped: { file: string; reason: string }[];
+  /** Present when nothing at all could be read from the zip. */
+  warning?: string };
 
 type Counts = { total: number; High: number; Medium: number; Low: number };
 export type FixResult = {

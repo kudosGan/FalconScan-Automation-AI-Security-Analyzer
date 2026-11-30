@@ -37,7 +37,7 @@ def collect(paths: list[str]) -> tuple[list[dict], list[str], list[str]]:
                 items.extend({"file": f"{p.name}:{f['filename']}", "content": f["content"]} for f in got["flows"])
                 notes.extend(f"{p.name}: skipped {s['file']} ({s['reason']})" for s in got["skipped"])
                 if not got["flows"]:
-                    (errors if named else notes).append(f"{p}: no cloud flows found in this archive")
+                    (errors if named else notes).append(f"{p}: {got['warning']}")
             else:
                 if p.suffix.lower() in RPA_SUFFIXES:
                     content = dispatch.wrap_text(p.name, p.read_text(encoding="utf-8-sig"))

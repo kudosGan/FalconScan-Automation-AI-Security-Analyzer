@@ -327,6 +327,8 @@ Its saved assessments stay in My Assessments.`)) return;
     try {
       const got = await readFolder(files);
       got.notes.forEach(note);
+      got.warnings.forEach((w) => note(`WARNING: ${w}`));
+      if (got.warnings.length) setBottomTab("console");
       if (got.flows.length === 0) { note("No automation files were found in that folder."); setBottomTab("console"); return; }
       const id = addApp(got.name, "", got.name, got.flows);
       note(`Application "${got.name}" created from the folder with ${got.flows.length} file(s).`);

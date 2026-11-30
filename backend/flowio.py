@@ -66,6 +66,12 @@ def _workflow_meta(xml_bytes: bytes) -> dict[str, dict]:
     return out
 
 
+# A flow's "Export > Package (.zip)" download keeps each flow at Microsoft.Flow/flows/<id>/definition.json. The part before
+# "Microsoft.Flow" is optional, for a package that was unzipped and zipped again inside a folder.
+PACKAGE_FLOW = re.compile(r"(^|/)microsoft\.flow/flows/[^/]+/definition\.json$")
+NOTHING_READ = "Nothing in this .zip could be read, so nothing in it was scanned. This does not mean it is safe."
+
+
 RPA_EXTS = (".xaml", ".bot", ".atmx", ".bprelease", ".bpobject", ".bpprocess")
 
 
@@ -86,7 +92,9 @@ def _safe_name(name: str) -> str:
 
 
 def extract_solution(data: bytes) -> dict:
-    """Read cloud flows out of a solution zip. Returns {"flows": [{filename, content}], "skipped": [{file, reason}]}."""
+    """Read what can be scanned out of a solution zip or a flow package zip.
+
+    Returns {"flows": [{filename, content}], "skipped": [{file, reason}]}, plus "warning" when nothing at all could be read."""
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
@@ -104,8 +112,9 @@ def extract_solution(data: bytes) -> dict:
 
     flows, skipped, used = [], [], set()
     for i in infos:
-        low = i.filename.lower()
-        if not (low.startswith("workflows/") and low.endswith(".json")) or i.is_dir():
+        low = i.filename.replace("\\", "/").lower()
+        in_package = bool(PACKAGE_FLOW.search(low))
+        if not (in_package or (low.startswith("workflows/") and low.endswith(".json"))) or i.is_dir():
             continue
         if i.file_size > MAX_ENTRY_BYTES:
             skipped.append({"file": i.filename, "reason": "file is too large"})
@@ -120,7 +129,8 @@ def extract_solution(data: bytes) -> dict:
             skipped.append({"file": i.filename, "reason": "no flow definition (not a cloud flow)"})
             continue
         m = meta.get(low, {})
-        base = i.filename.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        parts = i.filename.replace("\\", "/").split("/")
+        base = parts[-2] if in_package else parts[-1].rsplit(".", 1)[0]     # in a package the folder is the flow's id
         props.setdefault("displayName", m.get("name") or base)
         if m.get("state"):
             props.setdefault("state", m["state"])
@@ -170,4 +180,7 @@ def extract_solution(data: bytes) -> dict:
                 continue
             if isinstance(doc, dict) and rpa_kind(doc) == "uipath-project":
                 flows.append({"filename": _unique("project.json", used_files), "content": doc})
-    return {"flows": flows, "skipped": skipped}
+    result = {"flows": flows, "skipped": skipped}
+    if not flows:
+        result["warning"] = NOTHING_READ
+    return result
