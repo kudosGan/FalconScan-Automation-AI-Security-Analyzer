@@ -10,7 +10,7 @@ type Props = {
 const stamp = (iso: string) => new Date(iso).toLocaleString();
 
 export default function AssessmentsTable({ records, history, selectedId, onSelect, onOpen }: Props) {
-  if (records.length === 0) return <div className="grid-empty">No assessments yet. Select an application and choose Scan ▸ Scan Application.</div>;
+  if (records.length === 0) return <div className="grid-empty">No assessments yet. Select an application and click ▶ Scan.</div>;
   return (
     <table className="grid">
       <thead>

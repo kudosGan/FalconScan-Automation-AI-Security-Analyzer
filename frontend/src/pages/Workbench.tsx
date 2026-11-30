@@ -255,7 +255,7 @@ Its saved assessments stay in My Assessments.`)) return;
   const newScan = () => {
     setAssessmentId(null); setFinding(null); setFilterAppId(null); setViewJson(null); setSince(new Date().toISOString());
     setPerspective("configuration"); setCenterTab(appId ? "properties" : "welcome"); setBottomTab("findings");
-    setLog([`[${stamp()}] Ready for a new scan. Select an application and choose Scan > Scan Application. Earlier assessments are still under My Assessments.`]);
+    setLog([`[${stamp()}] Ready for a new scan. Select an application and click Scan. Earlier assessments are still under My Assessments.`]);
   };
   const deleteAssessment = () => {
     if (!record || !confirm(`Delete this assessment of "${record.appName ?? "ad hoc scan"}" (${new Date(record.createdAt).toLocaleString()})?\n\nExport the SA&A report first if you need it. Triage statuses and comments belong to the application and are kept.`)) return;
@@ -510,7 +510,7 @@ Its saved assessments stay in My Assessments.`)) return;
                 {record
                   ? <ScanRunner key={record.id} results={record.response.results} startCompleted={record.completed}
                       onComplete={() => markCompleted(record.id)} />
-                  : <p className="muted">Select an application and choose Scan ▸ Scan Application to start an analysis.</p>}
+                  : <p className="muted">Select an application and click ▶ Scan to start an analysis.</p>}
               </div>
             ) : (
               <>

@@ -131,7 +131,7 @@ export default function NewApplicationWizard({ onCancel, onFinish }: Props) {
                   onChange={(e) => onFiles(e.target.files)} />
               </div>
               {picked && <p className="wiz-note">{picked}</p>}
-              <p className="wiz-note muted">"…" picks a whole folder (the browser then asks to confirm the upload; nothing leaves your computer). "Files…" picks individual files. A browser cannot show the full disk path, so only the name is shown.</p>
+              <p className="wiz-note muted">"…" picks a whole folder (the browser then asks to confirm the upload; the files go only to your Falcon Scan server). "Files…" picks individual files. A browser cannot show the full disk path, so only the name is shown.</p>
             </>
           ) : (
             <>

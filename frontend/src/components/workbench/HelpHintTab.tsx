@@ -40,7 +40,7 @@ export default function HelpHintTab({ onNewApp, readOnly }: Props) {
         <ol>
           <li>Create a new application and choose <b>{h.wizardType}</b>.</li>
           <li>Enter a name, then choose your files.</li>
-          <li>Finish the wizard and choose <b>Scan ▸ Scan Application</b>.</li>
+          <li>Finish the wizard, then click <b>▶ Scan</b> in the toolbar.</li>
         </ol>
         <button className="btn" onClick={onNewApp} disabled={readOnly}>Create a new application…</button>
 
