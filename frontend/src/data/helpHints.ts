@@ -1,0 +1,128 @@
+/** "Help Hint": what to give Falcon Scan for each kind of application, and how to get it.
+ *  Menu names in other products change between versions. What Falcon Scan reads must match the backend scanners (docs/guide.md). */
+
+export type HelpHint = {
+  id: string;
+  name: string;
+  /** The file or files to give Falcon Scan. */
+  need: string;
+  /** The project type to choose in the New Application wizard. */
+  wizardType: string;
+  steps: string[];
+  /** What must be in the file, or it will not be checked. */
+  include?: { what: string; where: string }[];
+  checks: string[];
+  notChecked: string[];
+  tips?: string[];
+};
+
+export const HELP_HINTS: HelpHint[] = [
+  {
+    id: "model-driven", name: "Model-driven app", wizardType: "Model-driven app (solution .zip)",
+    need: "The Power Platform solution that holds the app, exported as a .zip file. Keep it zipped. You do not need the source code separately.",
+    steps: [
+      "Go to make.powerapps.com and select the development environment where the app was built.",
+      "Open Solutions. Open the solution that holds the app, or choose New solution and give it a name and publisher.",
+      "Use Add existing to add anything in the table below that is missing.",
+      "Choose Publish all customizations, if shown.",
+      "Choose Export solution. Select Unmanaged for a development review, or Managed to check the package you will deploy.",
+      "When it is ready, choose Download.",
+    ],
+    include: [
+      { what: "The app", where: "Add existing ▸ App ▸ Model-driven app" },
+      { what: "Its tables, with their columns", where: "Add existing ▸ Table (include the columns or all table objects)" },
+      { what: "Security roles", where: "Add existing ▸ Security ▸ Security role" },
+      { what: "JavaScript and HTML files", where: "Add existing ▸ More ▸ Web resource" },
+      { what: "Cloud flows", where: "Add existing ▸ Automation ▸ Cloud flow" },
+      { what: "Environment variables", where: "Add existing ▸ More ▸ Environment variable" },
+      { what: "Plug-ins, if used: the assembly and its steps", where: "Add existing ▸ More" },
+    ],
+    checks: [
+      "Security roles: acting as another user, administration privileges, organisation-wide changes, bulk delete",
+      "Apps and tables: no security role for an app, sensitive-looking columns without column security, columns that seem to hold passwords, auditing off",
+      "JavaScript and HTML web resources: typed secrets, plain HTTP, eval, unsafe HTML, browser storage of secrets, deprecated code, outside services, old jQuery",
+      "Plug-in registration and environment variables: no sandbox, running as a chosen user, typed secrets, saved current values",
+      "Cloud flows in the solution, each scanned separately",
+    ],
+    notChecked: [
+      "Canvas apps, PCF custom components, compiled plug-in code, classic workflows, business rules and business process flows",
+      "Who is assigned to a role, environment settings, and data loss prevention policies set in the admin center",
+      "Anything that was not added to the solution",
+    ],
+    tips: [
+      "Adding only the app does not bring everything with it. Check security roles and web resources in particular.",
+      "A single .js file cannot be uploaded by itself. It has to be inside the solution .zip.",
+      "If you cannot export, ask your Power Platform administrator or the developer. A managed copy installed in test or production generally cannot be exported again; get it from development.",
+      "An unmanaged export gets a Low \"Solution is unmanaged\" finding. That is normal in development.",
+    ],
+  },
+  {
+    id: "flows", name: "Power Automate cloud flows", wizardType: "Power Automate cloud flows",
+    need: "A solution .zip that contains the flows, or the flow definition as a .json file.",
+    steps: [
+      "Best: in make.powerapps.com open Solutions, put the flows in a solution (Add existing ▸ Automation ▸ Cloud flow), then export the solution and download the .zip.",
+      "If you only have a flow's Export ▸ Package (.zip) download: unzip it, then upload the definition.json file inside Microsoft.Flow ▸ flows. The package .zip itself is not read yet.",
+    ],
+    checks: ["Triggers and actions, hard-coded secrets, HTTP use, connectors, data sent to outside and AI services, and connector (DLP) policy when you supply one on the command line or API"],
+    notChecked: ["Run history, who owns or shares the flow, what each connection is allowed to do, and desktop flows"],
+  },
+  {
+    id: "uipath", name: "UiPath", wizardType: "UiPath",
+    need: "The project folder (project.json and the .xaml workflows), or a published .nupkg package.",
+    steps: [
+      "Get the project folder from the developer or from source control. In the wizard, use the folder button next to Working Directory and choose that folder.",
+      "Or, in UiPath Studio, publish the project to a local folder and upload the .nupkg file it creates.",
+    ],
+    checks: ["Typed credentials, plain HTTP, shell commands and code steps, SQL built from text, secrets in log messages, unpinned dependencies and legacy projects"],
+    notChecked: ["Orchestrator assets and queues, robot settings and Config.xlsx"],
+  },
+  {
+    id: "other-rpa", name: "Automation Anywhere and Blue Prism", wizardType: "Automation Anywhere, or Blue Prism",
+    need: "Automation Anywhere: .bot or .atmx files. Blue Prism: .bprelease, .bpobject or .bpprocess files.",
+    steps: [
+      "Ask the developer for the exported bot files, or the Blue Prism release, object or process export.",
+      "If you receive a .zip that holds these files, you can upload it as it is.",
+    ],
+    checks: ["Basic checks only: credential-looking values, connection-string passwords, plain HTTP and shell commands (plus Blue Prism code stages)"],
+    notChecked: ["Product-specific rules. These checks have not been verified on real exports, so treat results as a first pass."],
+  },
+  {
+    id: "n8n", name: "n8n", wizardType: "n8n workflow",
+    need: "The workflow exported as a .json file.",
+    steps: ["Open the workflow in n8n.", "Open the workflow menu (⋯) and choose Download.", "Upload the .json file."],
+    checks: ["Open webhooks, typed secrets, plain HTTP, disabled TLS checks, shell and code steps, SQL built from data, AI services, ignored errors and pinned test data"],
+    notChecked: ["Saved credentials, server settings and execution history"],
+    tips: ["Pinned test data is saved inside the export and may hold real records. Check this before you share the file."],
+  },
+  {
+    id: "make", name: "Make", wizardType: "Make scenario blueprint",
+    need: "The scenario blueprint as a .json file.",
+    steps: ["Open the scenario in Make.", "Open the scenario menu (⋯) and choose Export blueprint.", "Upload the .json file."],
+    checks: ["Webhooks, typed secrets, plain HTTP, disabled TLS checks, shell and code modules, SQL built from data, AI services and ignored errors, including router branches"],
+    notChecked: ["Saved connections, team permissions and run history"],
+  },
+  {
+    id: "mcp", name: "MCP server configuration", wizardType: "MCP server configuration",
+    need: "The MCP configuration .json file of your AI client or editor.",
+    steps: [
+      "Find the file that lists the MCP servers, such as mcp.json, claude_desktop_config.json or .vscode/mcp.json.",
+      "Upload that file. If your computer hides it, copy it to another folder first.",
+    ],
+    checks: ["Typed secrets, remote servers without HTTPS or a credential, unpinned packages, shell launchers, broad file access, privileged containers and auto-approved tools"],
+    notChecked: ["What the servers actually do when they run. Nothing is started or contacted."],
+  },
+  {
+    id: "agent", name: "AI agent definition", wizardType: "AI agent definition",
+    need: "A .json file with the agent's instructions, plus its tools and/or model (OpenAI or Azure style).",
+    steps: ["Ask the developer for the agent definition, or save it from the code or the platform as .json.", "Upload the .json file. YAML and Markdown files are not read."],
+    checks: ["Typed secrets, code-execution tools, tools without approval, open-ended tool input, prompt-injection and data-leak paths, wide permissions and model endpoints"],
+    notChecked: ["Copilot Studio exports, other agent formats and live prompt testing. The path checks are judgements based on tool names and descriptions."],
+  },
+];
+
+export const BEFORE_YOU_UPLOAD = [
+  "Scan only applications you are allowed to review.",
+  "Exports can hold internal addresses, saved settings and secrets typed into scripts. Keep them private. Falcon Scan hides the secrets it detects in results and reports, but it keeps the uploaded file, and it cannot detect every secret.",
+  "If a real secret is found, change it. Removing it from the file does not make the old value safe.",
+  "Falcon Scan reads files only; it does not run the application. A clean result does not prove that it is safe.",
+];

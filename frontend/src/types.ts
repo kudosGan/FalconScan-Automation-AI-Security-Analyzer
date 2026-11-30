@@ -7,7 +7,7 @@ export type LoginInfo = { user_code: string; verification_uri: string };
 
 export type Finding = {
   severity: Severity; ruleId: string; title: string; detail: string; location: string; jsonPath?: string[]; fix?: string[];
-  cwe?: string | null; owasp?: string | null; lcnc?: string | null; category?: string; fingerprint?: string;
+  cwe?: string | null; owasp?: string | null; lcnc?: string | null; controls?: Controls | null; category?: string; fingerprint?: string;
   alternative?: { title: string; steps: string[] } | null;
   example?: { before: string; after: string } | null;
 };
@@ -50,7 +50,7 @@ export type Rule = {
   id: string; title: string; severity: Severity; category: string;
   cwe: string | null; owasp: string | null; description: string;
   /** OWASP Low-Code/No-Code Top 10 category, e.g. LCNC-SEC-08, and its name. */
-  lcnc?: string; lcncTitle?: string;
+  lcnc?: string; lcncTitle?: string; controls?: Controls;
 };
 /** A named scan configuration: which rules run and any severity overrides. */
 /** A word or phrase that must not appear in an automation file. Plain text, matched without regard to capitals. */
@@ -89,3 +89,7 @@ export type Bootstrap = {
   applications: Application[]; assessments: ScanRecord[]; issues: Record<string, IssueState & { updatedBy?: string }>;
   policy: Policy; tickets: Record<string, TicketLink>;
 };
+
+/** Related controls per framework, as control numbers. Indicative mappings, not a compliance result. */
+export type FrameworkKey = "nist" | "iso" | "soc2" | "cis";
+export type Controls = Record<FrameworkKey, string[]>;

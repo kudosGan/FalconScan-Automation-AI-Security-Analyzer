@@ -9,8 +9,10 @@ import re
 
 import agentscan
 import dispatch
+import modeldriven
 import rpascan
 import scanner
+import workflowscan
 from flowio import locate_definition, normalize
 
 
@@ -129,7 +131,20 @@ def _fix_rpa(filename: str, content: dict, policy: dict | None, kind: str) -> di
     return {"content": fixed, "applied": applied, "skipped": list(skipped.values()), "before": _counts(before), "after": _counts(after)}
 
 
+def _no_fix(filename: str, content: dict, policy: dict | None) -> dict:
+    """For file types with no safe automatic fix: nothing changes, and every finding is listed as needing a person."""
+    result = dispatch.scan_any(filename, content, policy)
+    skipped: dict = {}
+    for f in result["findings"]:
+        s = skipped.setdefault(f["ruleId"], {"ruleId": f["ruleId"], "title": f["title"],
+                                             "reason": "this fix needs a decision from you; see How to fix", "count": 0})
+        s["count"] += 1
+    return {"content": content, "applied": [], "skipped": list(skipped.values()), "before": _counts(result), "after": _counts(result)}
+
+
 def fix_flow(filename: str, content: dict, policy: dict | None = None) -> dict:
+    if modeldriven.kind_of(content) or workflowscan.kind_of(content):
+        return _no_fix(filename, content, policy)
     kind = agentscan.kind_of(content)
     if kind:
         return _fix_agent(filename, content, policy, kind)

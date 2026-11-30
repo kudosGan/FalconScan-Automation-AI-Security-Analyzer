@@ -1,6 +1,7 @@
 import "./RuleLibraryTab.css";
 import { useEffect, useMemo, useState } from "react";
-import type { CustomRule, Policy, Rule, Severity } from "../../types";
+import type { CustomRule, FrameworkKey, Policy, Rule, Severity } from "../../types";
+import { FRAMEWORKS, controlText } from "../../lib/controls";
 
 type Props = {
   rules: Rule[]; policy: Policy; canEdit: boolean;
@@ -14,6 +15,7 @@ const MAX_RULES = 50;
 /** The built-in rules grouped into bundles (categories), plus the custom rules this team has added. */
 export default function RuleLibraryTab({ rules, policy, canEdit, category, onCategory, onSavePolicy }: Props) {
   const [q, setQ] = useState("");
+  const [framework, setFramework] = useState<FrameworkKey>("nist");
   const [draft, setDraft] = useState<CustomRule[]>(policy.custom ?? []);
   const saved = JSON.stringify(policy.custom ?? []);
   useEffect(() => setDraft(policy.custom ?? []), [saved]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -22,7 +24,7 @@ export default function RuleLibraryTab({ rules, policy, canEdit, category, onCat
   const categories = useMemo(() => [...new Set(rules.map((r) => r.category))].sort(), [rules]);
   const shown = useMemo(() => rules.filter((r) =>
     (!category || r.category === category) &&
-    (!q || `${r.id} ${r.title} ${r.category} ${r.cwe ?? ""} ${r.owasp ?? ""} ${r.lcnc ?? ""} ${r.lcncTitle ?? ""} ${r.description}`.toLowerCase().includes(q.toLowerCase()))), [rules, category, q]);
+    (!q || `${r.id} ${r.title} ${r.category} ${r.cwe ?? ""} ${r.owasp ?? ""} ${r.lcnc ?? ""} ${r.lcncTitle ?? ""} ${controlText(r.controls, framework)} ${r.description}`.toLowerCase().includes(q.toLowerCase()))), [rules, category, q, framework]);
 
   const edit = (i: number, patch: Partial<CustomRule>) => setDraft((d) => d.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const add = () => setDraft((d) => [...d, { id: "", title: "", severity: "Medium", text: "", fix: "", enabled: true }]);
@@ -73,16 +75,19 @@ export default function RuleLibraryTab({ rules, policy, canEdit, category, onCat
           <label>Bundle <select value={category} onChange={(e) => onCategory(e.target.value)}>
             <option value="">All bundles</option>{categories.map((c) => <option key={c}>{c}</option>)}
           </select></label>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search rule, CWE, OWASP…" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search rule, CWE, OWASP, control…" />
+          <label>Controls <select value={framework} onChange={(e) => setFramework(e.target.value as FrameworkKey)}>
+            {FRAMEWORKS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+          </select></label>
         </div>
         <table className="rules-table">
-          <thead><tr><th>Rule</th><th>Bundle</th><th>Severity</th><th>CWE</th><th>OWASP</th><th>Low-code Top 10</th><th>In this scan configuration</th></tr></thead>
+          <thead><tr><th>Rule</th><th>Bundle</th><th>Severity</th><th>CWE</th><th>OWASP</th><th>Low-code Top 10</th><th>Related controls</th><th>In this scan configuration</th></tr></thead>
           <tbody>
             {shown.map((r) => (
               <tr key={r.id} title={r.description} className={off.has(r.id) ? "off" : ""}>
                 <td><b>{r.id}</b> {r.title}</td><td>{r.category}</td>
                 <td>{policy.severity[r.id] ?? r.severity}{policy.severity[r.id] ? " (changed)" : ""}</td>
-                <td>{r.cwe ?? "—"}</td><td>{r.owasp ?? "—"}</td><td title={r.lcncTitle}>{r.lcnc ?? "—"}</td><td>{off.has(r.id) ? "Off" : "On"}</td>
+                <td>{r.cwe ?? "—"}</td><td>{r.owasp ?? "—"}</td><td title={r.lcncTitle}>{r.lcnc ?? "—"}</td><td>{controlText(r.controls, framework)}</td><td>{off.has(r.id) ? "Off" : "On"}</td>
               </tr>
             ))}
           </tbody>

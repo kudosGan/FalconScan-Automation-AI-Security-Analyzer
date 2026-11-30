@@ -1,9 +1,10 @@
 """One entry point that decides what a file is and scans it with the right analyser.
 
-Order: AI agent / MCP configuration, then RPA file (UiPath, Automation Anywhere, Blue Prism), then n8n / Make workflow exports, then Power Automate flow.
+Order: model-driven (Dataverse) solution parts, then AI agent / MCP configuration, then RPA file (UiPath, Automation Anywhere, Blue Prism), then n8n / Make workflow exports, then Power Automate flow.
 """
 import agentscan
 import customrules
+import modeldriven
 import rpascan
 import scanner
 import workflowscan
@@ -15,7 +16,7 @@ RPA_TEXT_EXTENSIONS = tuple(rpascan.EXT_PLATFORM) + (".xml",)
 
 def kind_of(content) -> str | None:
     """'mcp' | 'agent' | 'uipath-project' | 'uipath-xaml' | 'automation-anywhere' | 'blue-prism' | 'n8n' | 'Make' | None (None means not recognised here)."""
-    return agentscan.kind_of(content) or rpascan.kind_of(content) or workflowscan.kind_of(content)
+    return modeldriven.kind_of(content) or agentscan.kind_of(content) or rpascan.kind_of(content) or workflowscan.kind_of(content)
 
 
 def scan_any(filename: str, content: dict, policy: dict | None = None) -> dict:
@@ -24,6 +25,8 @@ def scan_any(filename: str, content: dict, policy: dict | None = None) -> dict:
 
 
 def _scan(filename: str, content: dict, policy: dict | None) -> dict:
+    if modeldriven.kind_of(content):
+        return modeldriven.scan_dataverse(filename, content, policy)
     if agentscan.kind_of(content):
         return agentscan.scan_agent(filename, content, policy)
     if rpascan.kind_of(content):

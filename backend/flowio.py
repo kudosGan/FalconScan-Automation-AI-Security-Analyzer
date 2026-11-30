@@ -131,12 +131,30 @@ def extract_solution(data: bytes) -> dict:
             fname = f"{_safe_name(props['displayName'])} ({n})"
         used.add(fname.lower())
         flows.append({"filename": fname + ".json", "content": doc})
+    # Model-driven parts of a Power Platform solution: apps, security roles, tables, web resources, plug-ins, environment variables
+    import modeldriven   # imported here for the same reason as rpascan below
+    names = {i.filename.replace("\\", "/").lower(): i.filename for i in infos if not i.is_dir()}
+    sizes = {i.filename: i.file_size for i in infos}
+
+    def read(low: str, limit: int):
+        real = names.get(low)
+        return None if real is None or sizes[real] > limit else zf.read(real)
+
+    dataverse = "customizations.xml" in names
+    doc, more = modeldriven.read_solution(names, read)
+    skipped.extend(more)
+    if doc is not None:
+        label = _safe_name(doc["solution"]["uniqueName"] or "solution")
+        flows.append({"filename": _unique(f"{label} - model-driven.json", {f["filename"].lower() for f in flows}), "content": doc})
     # RPA projects and packages (UiPath .xaml and project.json, Automation Anywhere, Blue Prism)
     from rpascan import kind_of as rpa_kind   # imported here: rpascan itself imports this module's neighbours
     used_files = {f["filename"].lower() for f in flows}
     for i in infos:
         base = i.filename.rsplit("/", 1)[-1]
         if i.is_dir() or i.file_size > MAX_ENTRY_BYTES or not base:
+            continue
+        if dataverse and i.filename.lower().startswith("workflows/") and base.lower().endswith(".xaml"):
+            skipped.append({"file": i.filename, "reason": "classic workflow or business rule (not analysed yet)"})
             continue
         if base.lower().endswith(RPA_EXTS):
             try:

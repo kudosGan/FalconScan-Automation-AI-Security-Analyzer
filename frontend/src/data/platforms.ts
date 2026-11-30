@@ -11,7 +11,7 @@ export type Platform = {
 // Power Automate cloud flows and AI agent / MCP configuration files are working. Everything marked planned is a roadmap entry.
 export const PLATFORMS: Platform[] = [
   { id: "power-platform", name: "Microsoft Power Platform", phase: 1, status: "active",
-    covers: ["Power Automate cloud flows (active)", "Power Automate desktop flows", "Power Apps", "Connectors", "Environment configurations"] },
+    covers: ["Power Automate cloud flows (active)", "Model-driven apps in solutions: security roles, tables and columns, web resources, plug-in registration, environment variables (active)", "Power Automate desktop flows", "Canvas apps", "Connectors", "Environment configurations"] },
   { id: "uipath", name: "UiPath", phase: 2, status: "active",
     covers: ["Studio workflows, .xaml (active)", "project.json: dependencies, logging, framework (active)", "Credential-handling patterns (active)",
       "Activities: HTTP, code, SQL, logging (active)", "Packages, .nupkg (active)", "Orchestrator assets and robot configuration (planned)"] },

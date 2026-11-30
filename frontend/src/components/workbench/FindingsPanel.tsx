@@ -7,6 +7,7 @@ import { ISSUE_STATUSES } from "../../types";
 import Splitter from "./Splitter";
 import type { FindingRow } from "../../lib/findingRows";
 import type { Diff } from "../../lib/compare";
+import { FRAMEWORKS, controlText } from "../../lib/controls";
 
 export type BottomTab = "console" | "findings" | "changes";
 /** A command from the menus: focus the search box, jump to the next match, or show only excluded findings. */
@@ -98,6 +99,7 @@ export default function FindingsPanel({ tab, onTab, rows, selected, onSelect, lo
                   <b>{selected.type}</b>
                   <p>{selected.detail}</p>
                   <p className="muted">{selected.ruleId} · {selected.classification}<br />{selected.cwe} · {selected.owasp}<br />{selected.source}</p>
+                  {selected.controls && <p className="muted">{FRAMEWORKS.map((f) => <span key={f.key}>{f.label}: {controlText(selected.controls, f.key)}<br /></span>)}</p>}
                   <div className="fix-box">
                     <h5>How to fix</h5>
                     {selected.fix.length ? <ol>{selected.fix.map((t, k) => <li key={k}>{t}</li>)}</ol>

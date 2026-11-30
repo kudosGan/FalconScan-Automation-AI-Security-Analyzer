@@ -10,7 +10,8 @@ analysis engine consumes, then returns the standard findings shape that
 
 PLATFORMS = [
     {"id": "power-platform", "name": "Microsoft Power Platform", "phase": 1, "status": "active",
-     "adapter": "scanner.scan_flow"},
+     "adapter": "scanner.scan_flow",
+     "scope": "Cloud flows, and model-driven solution components (modeldriven.scan_dataverse): security roles, apps, tables and columns, web resources, plug-in registration, environment variables. Canvas apps, compiled plug-in code and classic workflows are not analysed."},
     {"id": "uipath", "name": "UiPath", "phase": 2, "status": "active", "adapter": "rpascan.scan_rpa",
      "scope": "project.json and .xaml workflows (credentials, HTTP, code, SQL, logging, dependencies). Orchestrator and robot settings are planned."},
     {"id": "other-rpa", "name": "Other RPA platforms", "phase": 3, "status": "limited", "adapter": "rpascan.scan_rpa",

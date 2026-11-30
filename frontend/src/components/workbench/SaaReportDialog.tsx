@@ -2,6 +2,7 @@ import "./SaaReportDialog.css";
 import "./NewApplicationWizard.css";
 import { useState } from "react";
 import type { SaaMeta } from "../../lib/saaReport";
+import { FRAMEWORKS } from "../../lib/controls";
 
 type Props = {
   defaultSystem: string;
@@ -23,7 +24,7 @@ export default function SaaReportDialog({ defaultSystem, onOpen, onDownload, onP
   const saved = load();
   const [m, setM] = useState<SaaMeta>({
     system: defaultSystem, organization: saved.organization ?? "", assessor: saved.assessor ?? "",
-    authorizingOfficial: saved.authorizingOfficial ?? "", purpose: "", detail: "full", highOnly: true,
+    authorizingOfficial: saved.authorizingOfficial ?? "", purpose: "", detail: "full", highOnly: true, frameworks: ["nist"],
   });
   const set = (k: keyof SaaMeta) => (e: { target: { value: string } }) => setM((c) => ({ ...c, [k]: e.target.value }));
   const remember = () => {
@@ -51,6 +52,14 @@ export default function SaaReportDialog({ defaultSystem, onOpen, onDownload, onP
                 </select></label>
               <label className="saa-check"><input type="checkbox" checked={!!m.highOnly} onChange={(e) => setM((c) => ({ ...c, highOnly: e.target.checked }))} />
                 List High findings only (Medium and Low are still counted)</label>
+              <fieldset className="saa-frameworks">
+                <legend>Control mapping (indicative)</legend>
+                {FRAMEWORKS.map((f) => (
+                  <label key={f.key} className="saa-check"><input type="checkbox" checked={!!m.frameworks?.includes(f.key)}
+                    onChange={(e) => setM((c) => ({ ...c, frameworks: e.target.checked ? [...(c.frameworks ?? []), f.key] : (c.frameworks ?? []).filter((k) => k !== f.key) }))} />
+                    {f.label}</label>
+                ))}
+              </fieldset>
             </>
           )}
           <label>Purpose or notes (optional)<textarea rows={3} value={m.purpose} onChange={set("purpose")} /></label>

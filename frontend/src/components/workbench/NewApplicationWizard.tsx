@@ -15,6 +15,7 @@ const PROJECT_TYPES: { group: string; items: { id: string; label: string; accept
   { group: "Automation platforms", items: [
     { id: "pa-cloud", label: "Power Automate cloud flows", accept: ".json,.zip,application/json" },
     { id: "pa-solution", label: "Power Platform solution package", accept: ".zip" },
+    { id: "pa-model", label: "Model-driven app (solution .zip)", accept: ".zip" },
     { id: "uipath", label: "UiPath", accept: ".xaml,.nupkg,.json,.zip" },
     { id: "aa", label: "Automation Anywhere", accept: ".bot,.atmx,.json,.zip" },
     { id: "bp", label: "Blue Prism", accept: ".bprelease,.bpobject,.bpprocess,.xml" },
@@ -23,7 +24,7 @@ const PROJECT_TYPES: { group: string; items: { id: string; label: string; accept
   ] },
   { group: "AI and agents", items: [
     { id: "mcp", label: "MCP server configuration", accept: ".json" },
-    { id: "agent", label: "AI agent definition", accept: ".json,.yaml,.yml,.md" },
+    { id: "agent", label: "AI agent definition", accept: ".json" },
   ] },
   { group: "Other", items: [
     { id: "any", label: "Any supported file (detect automatically)", accept: ".json,.zip,.nupkg,.xaml,.bot,.atmx,.bprelease,.bpobject,.bpprocess,.xml,application/json" },

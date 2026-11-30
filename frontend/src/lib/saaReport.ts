@@ -1,14 +1,17 @@
 import { logoSrc } from "./logoData";
-import type { IssueState, Rule, ScanRecord } from "../types";
+import type { FrameworkKey, IssueState, Rule, ScanRecord } from "../types";
 import type { FindingRow } from "./findingRows";
 import type { Diff } from "./compare";
+import { FRAMEWORKS, controlRows, controlText } from "./controls";
 
 /** Security Assessment and Authorization (SA&A) report and POA&M built from one assessment and its triage state. */
 export type SaaMeta = { system: string; organization: string; assessor: string; authorizingOfficial: string; purpose: string;
   /** "summary": an attestation with counts and the POA&M but no finding detail. "full": the whole report, to keep as evidence. */
   detail?: "summary" | "full";
   /** List only High findings in the detail, accepted-risk and POA&M sections; the counts still cover everything. */
-  highOnly?: boolean };
+  highOnly?: boolean;
+  /** Control frameworks to map the findings to; none when empty. */
+  frameworks?: FrameworkKey[] };
 type IssueOf = (row: FindingRow) => IssueState;
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -30,19 +33,21 @@ function ordered(rows: FindingRow[]) {
     .map((r, i) => ({ r, id: `F-${String(i + 1).padStart(3, "0")}` }));
 }
 
-export function toPoamCsv(record: ScanRecord, rows: FindingRow[], issueOf: IssueOf): string {
-  const head = ["POA&M ID", "Weakness", "Weakness description", "Rule", "CWE", "OWASP", "OWASP LCNC", "Severity", "Flow", "Location", "Status",
+export function toPoamCsv(record: ScanRecord, rows: FindingRow[], issueOf: IssueOf, rules: Rule[] = []): string {
+  const ruleOf = new Map(rules.map((r) => [r.id, r]));
+  const head = ["POA&M ID", "Weakness", "Weakness description", "Rule", "CWE", "OWASP", "OWASP LCNC", ...FRAMEWORKS.map((f) => f.label), "Severity", "Flow", "Location", "Status",
     "Recommended remediation", "Responsible party", "Resources required", "Scheduled completion date", "Milestones", "Comments", "Date detected", "Assessment ID"];
   const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const lines = ordered(rows).filter(({ r }) => isOpen(issueOf(r).status)).map(({ r, id }) =>
-    [id.replace("F-", "POAM-"), r.type, r.detail, r.ruleId, r.cwe, r.owasp, r.lcnc, r.severity, r.sink, r.source, issueOf(r).status,
+    [id.replace("F-", "POAM-"), r.type, r.detail, r.ruleId, r.cwe, r.owasp, r.lcnc || ruleOf.get(r.ruleId)?.lcnc, ...FRAMEWORKS.map((f) => (r.controls ?? ruleOf.get(r.ruleId)?.controls)?.[f.key].join(" ") ?? ""), r.severity, r.sink, r.source, issueOf(r).status,
       r.fix.map((t, n) => `${n + 1}. ${t}`).join(" "), "", "", "", "", issueOf(r).comment, record.createdAt.slice(0, 10), record.id].map(q).join(","));
   return "﻿" + [head.map(q).join(","), ...lines].join("\r\n");   // BOM so Excel reads UTF-8
 }
 
 export function toSaaHtml(record: ScanRecord, rows: FindingRow[], issueOf: IssueOf, diff: Diff | null, meta: SaaMeta, rules: Rule[] = []): string {
   const lcncOf = new Map(rules.map((r) => [r.id, r]));
-  rows = rows.map((r) => ({ ...r, lcnc: r.lcnc || lcncOf.get(r.ruleId)?.lcnc || "" }));
+  rows = rows.map((r) => ({ ...r, lcnc: r.lcnc || lcncOf.get(r.ruleId)?.lcnc || "", controls: r.controls ?? lcncOf.get(r.ruleId)?.controls }));
+  const frameworks = FRAMEWORKS.filter((f) => meta.frameworks?.includes(f.key));
   const everything = ordered(rows);                                  // numbering and counts always cover every finding
   const attestation = meta.detail === "summary";
   const highOnly = !!meta.highOnly;
@@ -85,7 +90,7 @@ export function toSaaHtml(record: ScanRecord, rows: FindingRow[], issueOf: Issue
   const detail = items.map(({ r, id }) => {
     const i = issueOf(r);
     return `<tr><td>${id}</td><td class="${r.severity}">${r.severity}</td><td>${esc(i.status)}</td>
-<td><b>${esc(r.type)}</b>${r.isNew ? " <b>(new)</b>" : ""}<br><small>${esc(r.ruleId)} · ${esc(r.cwe)} · ${esc(r.owasp)}${r.lcnc ? " · " + esc(r.lcnc) : ""}</small></td>
+<td><b>${esc(r.type)}</b>${r.isNew ? " <b>(new)</b>" : ""}<br><small>${esc(r.ruleId)} · ${esc(r.cwe)} · ${esc(r.owasp)}${r.lcnc ? " · " + esc(r.lcnc) : ""}</small>${frameworks.map((f) => `<br><small>${esc(f.label)}: ${esc(controlText(r.controls, f.key))}</small>`).join("")}</td>
 <td>${esc(r.sink)}<br><small>${esc(r.source)}</small></td>
 <td>${esc(r.detail)}${r.fix.length ? `<br><b>Recommended remediation:</b><ol>${r.fix.map((t) => `<li>${esc(t)}</li>`).join("")}</ol>` : ""}${i.comment ? `<br><i>Assessor/owner comment: ${esc(i.comment)}${i.updatedAt ? ` (${esc(day(i.updatedAt))})` : ""}</i>` : ""}</td></tr>`;
   }).join("");
@@ -108,6 +113,15 @@ export function toSaaHtml(record: ScanRecord, rows: FindingRow[], issueOf: Issue
     const n = checks.get(code) ?? 0;
     return `<tr><td>${code}</td><td>${esc(lcncNames.get(code) ?? LCNC_TITLES[code])}</td><td>${n ? n : "<b>None yet</b>"}</td><td>${mine.length}</td><td class="High">${mine.filter((r) => r.severity === "High" && isOpen(st(r))).length || ""}</td></tr>`;
   }).join("") : "";
+
+  const controlTables = frameworks.map((f) => {
+    const body = controlRows(rules, rows, f.key).map((c) => {
+      const mine = c.findings;
+      const open = (s: string) => mine.filter((r) => r.severity === s && isOpen(st(r))).length || "";
+      return `<tr><td>${esc(c.id)}</td><td>${c.checks}</td><td>${mine.length}</td><td class="High">${open("High")}</td><td class="Medium">${open("Medium")}</td><td><small>${esc([...new Set(mine.map((r) => r.ruleId))].join(", "))}</small></td></tr>`;
+    }).join("");
+    return body ? `<h3>${esc(f.label)}</h3><table><tr><th>Control</th><th>Related checks</th><th>Findings</th><th>Open High</th><th>Open Medium</th><th>Rules with findings</th></tr>${body}</table>` : "";
+  }).join("");
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>Security Assessment Report: ${esc(system)}</title><style>
 body{font:13px/1.5 Segoe UI,Arial,sans-serif;color:#1b2333;margin:28px;max-width:1100px}
@@ -133,7 +147,7 @@ ${meta.purpose.trim() ? `<h3>Purpose</h3><p>${esc(meta.purpose)}</p>` : ""}
 ${diff ? `<p>Compared with the previous assessment of this application: <b>${diff.added}</b> new finding(s), <b>${diff.fixed.length}</b> fixed, <b>${diff.unchanged}</b> unchanged.</p>` : ""}
 
 <h2>2. Scope and method</h2>
-<p><b>In scope:</b> ${results.length} definition(s) supplied for ${esc(system)} (Power Automate cloud flows, MCP server configurations, AI agent definitions or RPA files from UiPath, Automation Anywhere or Blue Prism), listed below. <b>Method:</b> static analysis of each trigger, action, connection reference and expression, and for AI files each MCP server, tool, permission and instruction text, against the enabled Falcon Scan rules${off.length ? ` (${off.length} switched off in this configuration: ${esc(off.join(", "))})` : " (none switched off)"}. Nothing was executed and no run history was read.</p>
+<p><b>In scope:</b> ${results.length} definition(s) supplied for ${esc(system)} (Power Automate cloud flows, model-driven solution components, n8n or Make exports, MCP server configurations, AI agent definitions or RPA files from UiPath, Automation Anywhere or Blue Prism), listed below. <b>Method:</b> static analysis of each trigger, action, connection reference and expression, and for AI files each MCP server, tool, permission and instruction text, against the enabled Falcon Scan rules${off.length ? ` (${off.length} switched off in this configuration: ${esc(off.join(", "))})` : " (none switched off)"}. Nothing was executed and no run history was read.</p>
 <p><b>Not covered:</b> runtime behaviour, run history and live model behaviour; tenant settings such as data loss prevention policies, sharing and licensing; the identity and permissions of each connection; network and infrastructure controls; and any automation not supplied for this assessment. Findings reflect the exported definitions at the assessment date only.</p>
 <h3>Flows assessed</h3>
 <table><tr><th>Flow</th><th>Type</th><th>State</th><th>Owner</th><th>Triggers / actions</th><th>Connectors</th><th>Risk</th><th>Findings</th></tr>${flowRows}</table>
@@ -147,6 +161,8 @@ ${diff ? `<p>Compared with the previous assessment of this application: <b>${dif
 ${lcncRows ? `<h3>OWASP Low-Code/No-Code Top 10</h3>
 <table><tr><th>Category</th><th>Risk</th><th>Checks in Falcon Scan</th><th>Findings</th><th>Open High</th></tr>${lcncRows}</table>
 <p class="note">"None yet" means Falcon Scan has no check for that risk, so an empty row is not evidence that the risk is absent.</p>` : ""}
+${controlTables ? `${controlTables}
+<p class="note">Control mapping is indicative and has not been reviewed by an assessor. It shows which controls each finding relates to. A finding does not by itself mean a control has failed, and a control with no findings, or one not listed, has not been shown to be met.</p>` : ""}
 
 <h2>4. Data exposure</h2>
 ${attestation ? "<p>Not included in a summary attestation. Produce the full report for the detail.</p>" : ""}
@@ -164,7 +180,7 @@ ${acceptedRows ? `<table><tr><th>ID</th><th>Severity</th><th>Weakness</th><th>Ju
 ${scopeNote ? "<p class=\"note\">High findings only.</p>" : ""}${poam ? `<table><tr><th>ID</th><th>Severity</th><th>Weakness</th><th>Planned remediation</th><th>Responsible party</th><th>Scheduled completion</th><th>Status</th></tr>${poam}</table><p class="note">Responsible party and scheduled completion are left blank for the system owner to complete. The same items are available as a CSV export.</p>` : "<p>There are no open findings, so no POA&amp;M items are required.</p>"}
 
 <h2>8. Limitations</h2>
-<p>This is an automated, static assessment. Checks on AI agents and MCP servers are configuration reviews; the prompt-injection and data-exposure checks are heuristics based on tool names and descriptions and indicate combinations to review, not proven exploits. CWE and OWASP references are indicative mappings to support triage; they are not a compliance certification and are not mapped to the controls of any specific framework. A complete authorization decision needs evidence this tool does not collect.</p>
+<p>This is an automated, static assessment. Checks on AI agents and MCP servers are configuration reviews; the prompt-injection and data-exposure checks are heuristics based on tool names and descriptions and indicate combinations to review, not proven exploits. CWE and OWASP references${frameworks.length ? " and control numbers" : ""} are indicative mappings to support triage; they are not a compliance certification. A complete authorization decision needs evidence this tool does not collect.</p>
 
 <h2>9. Review and sign-off</h2>
 ${attestation ? "" : "<p class=\"note\">Full report: store a copy in your evidence repository and reference it in the authorization package.</p>"}

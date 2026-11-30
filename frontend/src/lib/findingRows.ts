@@ -1,4 +1,4 @@
-import type { Finding, ScanRecord, Severity } from "../types";
+import type { Controls, Finding, ScanRecord, Severity } from "../types";
 
 export type FindingRow = {
   key: string; trace: number; severity: Severity; classification: string; type: string;
@@ -7,6 +7,8 @@ export type FindingRow = {
   cwe: string; owasp: string;
   /** OWASP Low-Code/No-Code Top 10 code; empty for assessments saved before it was recorded. */
   lcnc: string;
+  /** Related framework controls; missing on assessments saved before they were recorded. */
+  controls?: Controls | null;
   /** Guidance from the scanner; empty for scans saved before it was recorded. */
   fix: string[]; example: Finding["example"]; alternative: Finding["alternative"];
   /** Identifies the same issue across rescans of one application. */
@@ -56,6 +58,7 @@ export function toRows(record: ScanRecord | undefined, previous?: ScanRecord): F
           cwe: f.cwe ?? "—",
           owasp: f.owasp ?? "—",
           lcnc: f.lcnc ?? "",
+          controls: f.controls,
           fix: f.fix ?? [], example: f.example ?? null, alternative: f.alternative ?? null,
           fingerprint: fp,
           issueKey: `${app}|${fp}`,

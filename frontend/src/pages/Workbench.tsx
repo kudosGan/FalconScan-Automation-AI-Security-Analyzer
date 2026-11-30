@@ -29,6 +29,7 @@ import { logoReady } from "../lib/logoData";
 import SaaReportDialog from "../components/workbench/SaaReportDialog";
 import NewApplicationWizard from "../components/workbench/NewApplicationWizard";
 import WelcomeTab from "../components/workbench/WelcomeTab";
+import HelpHintTab from "../components/workbench/HelpHintTab";
 import PropertiesTab from "../components/workbench/PropertiesTab";
 import PlatformsTab from "../components/workbench/PlatformsTab";
 import Splitter from "../components/workbench/Splitter";
@@ -42,7 +43,7 @@ import { useSession } from "../context/SessionContext";
 import { useServerData } from "../context/ServerDataContext";
 
 type Perspective = "configuration" | "triage" | "analysis" | "dashboard";
-type CenterTab = "welcome" | "properties" | "assessments" | "platforms" | "rules" | "schedules" | "admin";
+type CenterTab = "welcome" | "properties" | "assessments" | "platforms" | "rules" | "schedules" | "admin" | "help";
 
 const stamp = () => new Date().toLocaleTimeString();
 
@@ -301,7 +302,7 @@ Its saved assessments stay in My Assessments.`)) return;
   };
   const exportPoam = () => {
     if (!record) return;
-    download(saaFilename("poam.csv"), toPoamCsv(record, rows, issueOf), "text/csv;charset=utf-8");
+    download(saaFilename("poam.csv"), toPoamCsv(record, rows, issueOf, rulesList), "text/csv;charset=utf-8");
     note("POA&M exported (open findings only).");
   };
 
@@ -456,7 +457,7 @@ Its saved assessments stay in My Assessments.`)) return;
       { separator: true },
       { label: "Reset layout", onClick: () => { setPerspective("configuration"); setCenterTab("assessments"); } },
     ] },
-    { label: "Help", items: [{ label: `About ${BRAND.name}`, onClick: () => alert(`${BRAND.name}: ${BRAND.tagline}\n\n${BRAND.statement}\n\nScans Power Automate flows, UiPath projects, MCP configurations and AI agent definitions by static analysis.`) }] },
+    { label: "Help", items: [{ label: "Help Hint: what to scan and how to get the file", onClick: () => goTab("help") }, { label: `About ${BRAND.name}`, onClick: () => alert(`${BRAND.name}: ${BRAND.tagline}\n\n${BRAND.statement}\n\nScans Power Automate flows, model-driven solutions, UiPath projects, n8n and Make workflows, MCP configurations and AI agent definitions by static analysis.`) }] },
   ];
 
   const tab = (id: CenterTab, label: string) => (
@@ -514,10 +515,11 @@ Its saved assessments stay in My Assessments.`)) return;
             ) : (
               <>
                 <div className="tabstrip">
-                  {tab("welcome", "Welcome")}{tab("properties", "Properties")}{tab("assessments", "My Assessments")}{centerTab === "platforms" && tab("platforms", "Platform Integrations")}{centerTab === "rules" && tab("rules", "Rule Library")}{serverMode && tab("schedules", "Schedules")}{isAdmin && tab("admin", "Administration")}
+                  {tab("welcome", "Welcome")}{tab("properties", "Properties")}{tab("assessments", "My Assessments")}{centerTab === "platforms" && tab("platforms", "Platform Integrations")}{centerTab === "rules" && tab("rules", "Rule Library")}{serverMode && tab("schedules", "Schedules")}{isAdmin && tab("admin", "Administration")}{tab("help", "Help Hint")}
                 </div>
                 <div className="center-body">
-                  {centerTab === "welcome" && <WelcomeTab onNewApp={() => setWizard(true)} onSample={loadSample} readOnly={!canAssess} />}
+                  {centerTab === "welcome" && <WelcomeTab onNewApp={() => setWizard(true)} onSample={loadSample} onHelp={() => setCenterTab("help")} readOnly={!canAssess} />}
+                  {centerTab === "help" && <HelpHintTab onNewApp={() => setWizard(true)} readOnly={!canAssess} />}
                   {centerTab === "properties" && <PropertiesTab app={app} onAddFlows={(id, f) => { addFlows(id, f); note(`${f.length} flow file(s) added.`); }}
                     onRemoveFlow={removeFlow} readOnly={!canAssess} onError={(m) => { note(`ERROR: ${m}`); setBottomTab("console"); }} />}
                   {centerTab === "platforms" && <PlatformsTab />}

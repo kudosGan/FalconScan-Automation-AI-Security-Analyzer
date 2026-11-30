@@ -3,6 +3,8 @@
 CWE / OWASP references are indicative mappings to help triage and reporting. They are not a certification.
 """
 
+import controls
+
 OWASP_A01 = "A01:2021 Broken Access Control"
 OWASP_A02 = "A02:2021 Cryptographic Failures"
 OWASP_A03 = "A03:2021 Injection"
@@ -42,6 +44,10 @@ _L = {
     "WF-TRG-001": "04", "WF-TRG-002": "04", "WF-SEC-001": "08", "WF-NET-001": "04", "WF-NET-002": "04", "WF-CODE-001": "06",
     "WF-CODE-002": "06", "WF-INJ-001": "06", "WF-AI-001": "03", "WF-CFG-001": "10", "WF-CFG-002": "03", "WF-CFG-003": "10",
     "WF-GOV-001": "09",
+    "MD-ROLE-001": "01", "MD-ROLE-002": "02", "MD-ROLE-003": "02", "MD-ROLE-004": "10", "MD-APP-001": "02", "MD-DATA-001": "03",
+    "MD-DATA-002": "08", "MD-AUD-001": "10", "MD-SEC-001": "08", "MD-NET-001": "04", "MD-WEB-001": "06", "MD-WEB-002": "06",
+    "MD-WEB-003": "08", "MD-WEB-004": "05", "MD-WEB-005": "04", "MD-WEB-006": "03", "MD-WEB-007": "07", "MD-PLG-001": "05",
+    "MD-PLG-002": "01", "MD-PLG-003": "07", "MD-CFG-001": "05", "MD-ALM-001": "05",
 }
 
 
@@ -170,6 +176,51 @@ RULES: list[dict] = [
        "Failed runs may not alert anyone."),
     _r("WF-GOV-001", "Workflow is not active", "Low", "Governance", None, None,
        "A switched-off workflow should be reviewed or removed."),
+    # ---- Model-driven (Dataverse) solution parts (modeldriven.py) ----
+    _r("MD-ROLE-001", "Role can act on behalf of another user", "High", "Security roles", "CWE-269", OWASP_A01,
+       "A security role lets its holder perform actions as other users."),
+    _r("MD-ROLE-002", "Role grants administration privileges", "High", "Security roles", "CWE-269", OWASP_A01,
+       "A role can change roles, plug-ins, web resources or organisation settings."),
+    _r("MD-ROLE-003", "Role can change records across the whole organisation", "Medium", "Security roles", "CWE-732", OWASP_A01,
+       "Delete, Write, Assign or Share is granted at organisation level."),
+    _r("MD-ROLE-004", "Role can bulk delete records or audit history", "Medium", "Security roles", "CWE-778", OWASP_A09,
+       "A role can remove large amounts of data or the record of changes."),
+    _r("MD-APP-001", "App is not limited to named security roles", "Low", "Model-driven app", "CWE-284", OWASP_A01,
+       "The export does not say which roles may open the app."),
+    _r("MD-DATA-001", "Sensitive-looking column without column security", "Medium", "Data exposure", "CWE-359", OWASP_A01,
+       "A column named like personal or financial data is readable by everyone who can read the row. Judged by name."),
+    _r("MD-DATA-002", "Column appears to store a password or key", "High", "Secret handling", "CWE-256", OWASP_A02,
+       "A text column is named like a credential. Judged by name."),
+    _r("MD-AUD-001", "Auditing is off for a table", "Low", "Configuration", "CWE-778", OWASP_A09,
+       "Changes to the table's records are not recorded."),
+    _r("MD-SEC-001", "Hard-coded secret in the solution", "High", "Secret handling", "CWE-798", OWASP_A07,
+       "A credential is typed into a web resource, plug-in setting or environment variable."),
+    _r("MD-NET-001", "Unencrypted HTTP address", "High", "Action configuration", "CWE-319", OWASP_A02,
+       "A script or setting uses a non-local address over plain http://."),
+    _r("MD-WEB-001", "Script builds code from text", "Medium", "Client script", "CWE-95", OWASP_A03,
+       "eval, new Function or a string timer runs text as code."),
+    _r("MD-WEB-002", "Script inserts unescaped HTML", "Medium", "Client script", "CWE-79", OWASP_A03,
+       "Values are inserted as HTML, which allows cross-site scripting."),
+    _r("MD-WEB-003", "Secret kept in browser storage", "Medium", "Client script", "CWE-922", OWASP_A02,
+       "A token, password or key is saved where any script on the page can read it."),
+    _r("MD-WEB-004", "Unsupported or deprecated client code", "Low", "Client script", "CWE-477", OWASP_A04,
+       "The script relies on behaviour the platform does not support."),
+    _r("MD-WEB-005", "Message sent to any website", "Medium", "Client script", "CWE-346", OWASP_A04,
+       "postMessage uses '*', so any page that receives it can read the data."),
+    _r("MD-WEB-006", "Script calls an outside service", "Medium", "Data exposure", "CWE-200", OWASP_A04,
+       "A script sends requests to a non-Microsoft address, outside data loss prevention policy."),
+    _r("MD-WEB-007", "Outdated jQuery library", "Medium", "Connections", "CWE-1104", OWASP_A06,
+       "A bundled library release has known vulnerabilities."),
+    _r("MD-PLG-001", "Plug-in assembly is not sandboxed", "High", "Plug-ins", "CWE-250", OWASP_A04,
+       "The code runs with full trust."),
+    _r("MD-PLG-002", "Plug-in step runs as a specific user", "Medium", "Plug-ins", "CWE-269", OWASP_A01,
+       "The step uses a chosen user's access instead of the caller's."),
+    _r("MD-PLG-003", "Custom plug-in code needs its own review", "Low", "Plug-ins", "CWE-1357", OWASP_A06,
+       "Compiled code is part of the solution and is not analysed."),
+    _r("MD-CFG-001", "Environment-specific value in the solution", "Low", "Configuration", None, None,
+       "An address or current value will travel to the next environment."),
+    _r("MD-ALM-001", "Solution is unmanaged", "Low", "Governance", None, None,
+       "Unmanaged solutions belong in development."),
     _r("UIP-PRJ-003", "Project uses the legacy framework", "Low", "Governance", "CWE-1104", OWASP_A06,
        "Legacy projects run on an older runtime that gets fewer updates."),
 ]
@@ -178,6 +229,7 @@ RULES: list[dict] = [
 for _rule in RULES:
     _rule["lcnc"] = f"LCNC-SEC-{_L[_rule['id']]}"          # a KeyError here means a new rule was added without choosing its category
     _rule["lcncTitle"] = LCNC[_rule["lcnc"]]
+    _rule["controls"] = controls.for_rule(_rule["id"])     # a KeyError here means the new rule has no control theme
 
 BY_ID = {r["id"]: r for r in RULES}
 SEVERITIES = ("High", "Medium", "Low")
@@ -185,7 +237,7 @@ SEVERITIES = ("High", "Medium", "Low")
 
 def meta(rule_id: str) -> dict:
     r = BY_ID.get(rule_id, {})
-    return {"cwe": r.get("cwe"), "owasp": r.get("owasp"), "lcnc": r.get("lcnc"), "category": r.get("category", "General")}
+    return {"cwe": r.get("cwe"), "owasp": r.get("owasp"), "lcnc": r.get("lcnc"), "controls": r.get("controls"), "category": r.get("category", "General")}
 
 
 def clean_policy(policy: dict | None) -> tuple[set, dict]:
