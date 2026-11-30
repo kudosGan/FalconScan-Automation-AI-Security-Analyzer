@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/client";
 import type { Policy, Rule, Severity } from "../../types";
 import { DEFAULT_POLICY } from "../../context/PolicyContext";
+import { inSecretsDataAi } from "../../lib/scanPresets";
 
 type Props = { policy: Policy; onSave: (p: Policy) => void; onClose: () => void };
 
@@ -31,7 +32,7 @@ export default function ScanConfigDialog({ policy, onSave, onClose }: Props) {
     setName(p); setSev({});
     if (p === "Normal scan") setDisabled(new Set());
     else if (p === "High & Medium only") setDisabled(new Set(rules.filter((r) => r.severity === "Low").map((r) => r.id)));
-    else setDisabled(new Set(rules.filter((r) => !/^(PA-(SEC|CON|AI|ACT-004)|AG-|RPA-SEC)/.test(r.id)).map((r) => r.id)));
+    else setDisabled(new Set(rules.filter((r) => !inSecretsDataAi(r)).map((r) => r.id)));
   };
 
   const enabled = useMemo(() => rules.length - disabled.size, [rules, disabled]);

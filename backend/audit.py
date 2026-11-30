@@ -43,8 +43,16 @@ def log(actor: str, action: str, target: str = "", detail: dict | None = None, i
         return cur.lastrowid
 
 
+def _entry(row) -> dict:
+    return {**dict(row), "detail": json.loads(row["detail"] or "{}")}
+
+
+COLUMNS = "id, ts, actor, role, action, target, detail, ip, hash"
+
+
 def entries(limit: int = 200, before_id: int | None = None, actor: str = "", action: str = "") -> list[dict]:
-    q, args = "SELECT id, ts, actor, role, action, target, detail, ip, hash FROM audit WHERE 1=1", []
+    """One page for the screen, newest first. At most 1,000 at a time."""
+    q, args = f"SELECT {COLUMNS} FROM audit WHERE 1=1", []
     if before_id:
         q += " AND id < ?"; args.append(before_id)
     if actor:
@@ -52,7 +60,7 @@ def entries(limit: int = 200, before_id: int | None = None, actor: str = "", act
     if action:
         q += " AND action LIKE ?"; args.append(action + "%")
     q += " ORDER BY id DESC LIMIT ?"; args.append(max(1, min(limit, 1000)))
-    return [{**dict(r), "detail": json.loads(r["detail"] or "{}")} for r in db.conn().execute(q, args)]
+    return [_entry(r) for r in db.conn().execute(q, args)]
 
 
 def verify() -> dict:
@@ -68,7 +76,7 @@ def verify() -> dict:
 def to_csv() -> str:
     q = lambda v: '"' + str(v if v is not None else "").replace('"', '""') + '"'
     rows = ["id,time,actor,role,action,target,detail,ip,hash"]
-    for e in reversed(entries(limit=1000)):
+    for e in map(_entry, db.conn().execute(f"SELECT {COLUMNS} FROM audit ORDER BY id")):     # every entry, oldest first
         rows.append(",".join(q(e[k]) if k != "detail" else q(json.dumps(e[k], sort_keys=True)) for k in
                             ("id", "ts", "actor", "role", "action", "target", "detail", "ip", "hash")))
     return "﻿" + "\r\n".join(rows) + f"\r\n# head hash: {verify()['head']}\r\n"
