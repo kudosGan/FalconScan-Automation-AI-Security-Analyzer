@@ -59,7 +59,7 @@ export const HELP_HINTS: HelpHint[] = [
     ],
   },
   {
-    id: "flows", name: "Power Automate cloud flows", wizardType: "Power Automate cloud flows",
+    id: "flows", name: "Power Automate cloud flows", wizardType: "Power Automate cloud flows", lesson: "power-automate",
     need: "A solution .zip that contains the flows, or the flow definition as a .json file.",
     steps: [
       "Best: in make.powerapps.com open Solutions, put the flows in a solution (Add existing ▸ Automation ▸ Cloud flow), then export the solution and download the .zip.",
@@ -69,7 +69,7 @@ export const HELP_HINTS: HelpHint[] = [
     notChecked: ["Run history, who owns or shares the flow, what each connection is allowed to do, and desktop flows"],
   },
   {
-    id: "uipath", name: "UiPath", wizardType: "UiPath",
+    id: "uipath", name: "UiPath", wizardType: "UiPath", lesson: "rpa",
     need: "The project folder (project.json and the .xaml workflows), or a published .nupkg package.",
     steps: [
       "Get the project folder from the developer or from source control. In the wizard, use the folder button next to Working Directory and choose that folder.",
@@ -79,7 +79,7 @@ export const HELP_HINTS: HelpHint[] = [
     notChecked: ["Orchestrator assets and queues, robot settings and Config.xlsx"],
   },
   {
-    id: "other-rpa", name: "Automation Anywhere and Blue Prism", wizardType: "Automation Anywhere, or Blue Prism",
+    id: "other-rpa", name: "Automation Anywhere and Blue Prism", wizardType: "Automation Anywhere, or Blue Prism", lesson: "rpa",
     need: "Automation Anywhere: .bot or .atmx files. Blue Prism: .bprelease, .bpobject or .bpprocess files.",
     steps: [
       "Ask the developer for the exported bot files, or the Blue Prism release, object or process export.",
@@ -89,7 +89,7 @@ export const HELP_HINTS: HelpHint[] = [
     notChecked: ["Product-specific rules. These checks have not been verified on real exports, so treat results as a first pass."],
   },
   {
-    id: "n8n", name: "n8n", wizardType: "n8n workflow",
+    id: "n8n", name: "n8n", wizardType: "n8n workflow", lesson: "n8n-and-make",
     need: "The workflow exported as a .json file.",
     steps: ["Open the workflow in n8n.", "Open the workflow menu (⋯) and choose Download.", "Upload the .json file."],
     checks: ["Open webhooks, typed secrets, plain HTTP, disabled TLS checks, shell and code steps, SQL built from data, AI services, ignored errors and pinned test data"],
@@ -97,14 +97,14 @@ export const HELP_HINTS: HelpHint[] = [
     tips: ["Pinned test data is saved inside the export and may hold real records. Check this before you share the file."],
   },
   {
-    id: "make", name: "Make", wizardType: "Make scenario blueprint",
+    id: "make", name: "Make", wizardType: "Make scenario blueprint", lesson: "n8n-and-make",
     need: "The scenario blueprint as a .json file.",
     steps: ["Open the scenario in Make.", "Open the scenario menu (⋯) and choose Export blueprint.", "Upload the .json file."],
     checks: ["Webhooks, typed secrets, plain HTTP, disabled TLS checks, shell and code modules, SQL built from data, AI services and ignored errors, including router branches"],
     notChecked: ["Saved connections, team permissions and run history"],
   },
   {
-    id: "mcp", name: "MCP server configuration", wizardType: "MCP server configuration",
+    id: "mcp", name: "MCP server configuration", wizardType: "MCP server configuration", lesson: "mcp-and-ai-agents",
     need: "The MCP configuration .json file of your AI client or editor.",
     steps: [
       "Find the file that lists the MCP servers, such as mcp.json, claude_desktop_config.json or .vscode/mcp.json.",
@@ -114,7 +114,7 @@ export const HELP_HINTS: HelpHint[] = [
     notChecked: ["What the servers actually do when they run. Nothing is started or contacted."],
   },
   {
-    id: "agent", name: "AI agent definition", wizardType: "AI agent definition",
+    id: "agent", name: "AI agent definition", wizardType: "AI agent definition", lesson: "mcp-and-ai-agents",
     need: "A .json file with the agent's instructions, plus its tools and/or model (OpenAI or Azure style).",
     steps: ["Ask the developer for the agent definition, or save it from the code or the platform as .json.", "Upload the .json file. YAML and Markdown files are not read."],
     checks: ["Typed secrets, code-execution tools, tools without approval, open-ended tool input, prompt-injection and data-leak paths, wide permissions and model endpoints"],
