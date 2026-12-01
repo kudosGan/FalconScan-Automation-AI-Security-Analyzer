@@ -1,5 +1,8 @@
 """Local user accounts, roles and sessions.
 
+Accounts are local, or come from a directory (see directory.py). A directory account has no password here, its role and groups
+are set by the directory's group rules, and a local administrator account stays as the way in if the directory fails.
+
 Passwords are hashed with scrypt and a per-user salt. Session tokens are random, only their SHA-256 hash is stored, and they expire
 (12 hours in all, 2 hours idle). Five wrong passwords lock the account for 15 minutes. Roles:
   viewer   read everything, change nothing
@@ -9,12 +12,17 @@ Passwords are hashed with scrypt and a per-user salt. Session tokens are random,
 import base64
 import hashlib
 import hmac
+import json
 import re
 import secrets
+import threading
 import time
 from datetime import datetime, timezone
 
+import access
+import audit
 import db
+import directory
 
 ROLES = {"viewer": 1, "assessor": 2, "admin": 3}
 MIN_PASSWORD = 12
@@ -54,6 +62,9 @@ def verify_password(password: str, stored: str) -> bool:
 
 
 _DUMMY = hash_password("not-a-real-password")          # checked when the user does not exist, so timing does not reveal it
+NO_PASSWORD = "directory"                              # not a hash, so no password can ever match it
+_unknown_fails: dict[str, list] = {}                   # directory names with no account yet: [failures, locked until]
+_unknown_lock = threading.Lock()
 
 
 def check_password_policy(password: str, username: str = "") -> None:
@@ -68,7 +79,8 @@ def check_password_policy(password: str, username: str = "") -> None:
 def public(row) -> dict:
     return {"id": row["id"], "username": row["username"], "displayName": row["display_name"] or row["username"], "role": row["role"],
             "active": bool(row["active"]), "createdAt": row["created_at"], "lastLogin": row["last_login"],
-            "locked": row["locked_until"] > _now()}
+            "locked": row["locked_until"] > _now(), "source": row["source"], "groups": json.loads(row["groups_json"] or "[]"),
+            "directoryStatus": row["directory_status"]}
 
 
 def count_users() -> int:
@@ -104,7 +116,8 @@ def create_user(username: str, password: str, role: str = "viewer", display_name
 
 
 def _active_admins(c) -> int:
-    return c.execute("SELECT COUNT(*) FROM users WHERE role='admin' AND active=1").fetchone()[0]
+    """Local administrators only: they are the way in when a directory is unreachable or wrongly set up."""
+    return c.execute("SELECT COUNT(*) FROM users WHERE role='admin' AND active=1 AND source='local'").fetchone()[0]
 
 
 def update_user(user_id: int, role: str | None = None, active: bool | None = None, password: str | None = None,
@@ -117,7 +130,9 @@ def update_user(user_id: int, role: str | None = None, active: bool | None = Non
         new_active = int(active) if active is not None else row["active"]
         if new_role not in ROLES:
             raise ValueError("Role must be viewer, assessor or admin.")
-        if row["role"] == "admin" and row["active"] and (new_role != "admin" or not new_active) and _active_admins(c) <= 1:
+        if row["source"] != "local" and (new_role != row["role"] or password is not None):
+            raise ValueError("This account comes from a directory: change its role through directory groups, and its password in the directory.")
+        if row["source"] == "local" and row["role"] == "admin" and row["active"] and (new_role != "admin" or not new_active) and _active_admins(c) <= 1:
             raise ValueError("There must always be at least one active administrator.")
         sets, args = ["role=?", "active=?"], [new_role, new_active]
         if display_name is not None:
@@ -135,6 +150,8 @@ def update_user(user_id: int, role: str | None = None, active: bool | None = Non
 
 def change_own_password(user_id: int, current: str, new: str, keep_token: str | None = None) -> None:
     row = get_user(user_id)
+    if row and row["source"] != "local":
+        raise ValueError("This account comes from a directory. Change the password in the directory.")
     if not row or not verify_password(current, row["password_hash"]):
         raise ValueError("The current password is not correct.")
     check_password_policy(new, row["username"])
@@ -148,6 +165,9 @@ def authenticate(username: str, password: str) -> dict:
     username = username.strip().lower()
     row = db.conn().execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
     msg = "Incorrect username or password."
+    # A local account always wins over a directory account of the same name, so a directory cannot take it over.
+    if directory.configured() and (row is None or row["source"] != "local"):
+        return _authenticate_directory(username, password, msg)
     if row is None:
         verify_password(password, _DUMMY)
         raise AuthError(msg, "unknown_user")
@@ -168,6 +188,112 @@ def authenticate(username: str, password: str) -> dict:
     with db.tx() as c:
         c.execute("UPDATE users SET failed_count=0, locked_until=0, last_login=? WHERE id=?", (datetime.now(timezone.utc).isoformat(), row["id"]))
     return public(get_user(row["id"]))
+
+
+def _authenticate_directory(typed: str, password: str, msg: str) -> dict:
+    locked = "Too many failed attempts. Try again in a few minutes, or ask an administrator to unlock the account."
+    row = db.conn().execute("SELECT * FROM users WHERE username=? AND source<>'local'", (typed,)).fetchone()
+    with _unknown_lock:
+        count, until = _unknown_fails.get(typed, [0, 0])
+    if until > _now() or (row is not None and row["locked_until"] > _now()):
+        raise AuthError(locked, "locked")          # the directory is not asked, so guessing here cannot lock the directory account
+    if row is not None and not row["active"]:
+        raise AuthError(msg, "inactive")
+    try:
+        who = directory.authenticate(typed, password)
+    except directory.Denied as e:
+        if e.reason == "bad_password" or e.reason == "unknown_user":
+            if row is not None:
+                fails = row["failed_count"] + 1
+                with db.tx() as c:
+                    c.execute("UPDATE users SET failed_count=?, locked_until=? WHERE id=?",
+                              (0 if fails >= MAX_FAILS else fails, _now() + LOCK_SECONDS if fails >= MAX_FAILS else 0, row["id"]))
+            else:
+                fails = count + 1
+                with _unknown_lock:
+                    if len(_unknown_fails) > 5000:
+                        _unknown_fails.clear()
+                    _unknown_fails[typed] = [0 if fails >= MAX_FAILS else fails, _now() + LOCK_SECONDS if fails >= MAX_FAILS else 0]
+            if fails >= MAX_FAILS:
+                raise AuthError(msg, "locked_now")
+        if e.reason == "in_several_directories":
+            raise AuthError("That name is in more than one directory. Sign in as name@directory.", e.reason)
+        if row is not None and e.reason in ("no_matching_group", "directory_account_disabled"):
+            end_all_sessions(row["id"], e.reason)
+        raise AuthError(msg, e.reason)             # the screen never says whether the name exists or what was wrong with it
+    except directory.DirectoryError as e:
+        raise AuthError("The directory could not be reached. Try again, or ask an administrator.", f"directory_error: {e}"[:300])
+    user = upsert_directory_user(who)
+    if not user["active"]:
+        raise AuthError(msg, "inactive")
+    with _unknown_lock:
+        _unknown_fails.pop(typed, None)
+    return user
+
+
+def upsert_directory_user(who: dict) -> dict:
+    """Create the account at first sign-in, or bring its name, role and groups up to date."""
+    now = datetime.now(timezone.utc).isoformat()
+    groups = access.groups_json(who["groups"], who["directory"])
+    replaced = False
+    with db.tx() as c:
+        row = c.execute("SELECT * FROM users WHERE username=?", (who["username"],)).fetchone()
+        if row is None:
+            c.execute("INSERT INTO users(username, display_name, password_hash, role, created_at, source, external_id, login_name, groups_json) "
+                      "VALUES (?,?,?,?,?,?,?,?,?)", (who["username"], who["displayName"], NO_PASSWORD, who["role"], now,
+                                                    who["directory"], who["externalId"], who["loginName"], groups))
+        else:
+            if row["source"] != who["directory"]:
+                raise AuthError("That name is already used by another account. Ask an administrator.", "name_taken")
+            replaced = bool(row["external_id"]) and row["external_id"] != who["externalId"]
+            if replaced or row["role"] != who["role"] or row["groups_json"] != groups:
+                c.execute("DELETE FROM sessions WHERE user_id=?", (row["id"],))
+            if replaced:
+                # A different person now has this name: they must not inherit access that was given to the name.
+                c.execute("DELETE FROM app_access WHERE principal=?", (f"user:{who['username']}",))
+            c.execute("UPDATE users SET display_name=?, role=?, external_id=?, login_name=?, groups_json=? WHERE id=?",
+                      (who["displayName"], who["role"], who["externalId"], who["loginName"], groups, row["id"]))
+        c.execute("UPDATE users SET last_login=?, failed_count=0, locked_until=0, directory_status='' WHERE username=?", (now, who["username"]))
+        saved = c.execute("SELECT * FROM users WHERE username=?", (who["username"],)).fetchone()
+    if replaced:
+        audit.log("directory", "identity.replaced", who["username"], {"note": "a different directory entry now uses this name; name-based access removed"})
+    return public(saved)
+
+
+def end_all_sessions(user_id: int, why: str = "") -> int:
+    with db.tx() as c:
+        c.execute("UPDATE users SET directory_status=? WHERE id=?", (why[:100], user_id))
+        return c.execute("DELETE FROM sessions WHERE user_id=?", (user_id,)).rowcount
+
+
+def sync_directories() -> dict:
+    """Check every directory account against its directory. Unreachable directories change nothing."""
+    out = {"checked": 0, "updated": 0, "removed": 0, "errors": []}
+    for row in db.conn().execute("SELECT * FROM users WHERE source<>'local' AND login_name<>''").fetchall():
+        try:
+            who = directory.lookup(row["source"], row["login_name"])
+            if row["external_id"] and who["externalId"] != row["external_id"]:
+                raise directory.Denied("name_now_belongs_to_another_entry")
+        except directory.Denied as e:
+            out["checked"] += 1
+            if row["directory_status"] != e.reason or db.conn().execute("SELECT 1 FROM sessions WHERE user_id=?", (row["id"],)).fetchone():
+                end_all_sessions(row["id"], e.reason)
+                out["removed"] += 1
+                audit.log("directory", "identity.deprovisioned", row["username"], {"why": e.reason})
+            continue
+        except directory.DirectoryError as e:
+            if str(e) not in out["errors"]:
+                out["errors"].append(str(e))
+            continue
+        out["checked"] += 1
+        groups = access.groups_json(who["groups"], row["source"])
+        if who["role"] != row["role"] or groups != row["groups_json"] or row["directory_status"]:
+            with db.tx() as c:
+                c.execute("UPDATE users SET role=?, groups_json=?, directory_status='' WHERE id=?", (who["role"], groups, row["id"]))
+                c.execute("DELETE FROM sessions WHERE user_id=?", (row["id"],))
+            out["updated"] += 1
+            audit.log("directory", "identity.updated", row["username"], {"role": who["role"]})
+    return out
 
 
 def _hash_token(token: str) -> str:
@@ -198,6 +324,8 @@ def session_user(token: str | None) -> dict | None:
     user = get_user(s["user_id"])
     if not user or not user["active"]:
         return None
+    if user["source"] != "local" and not directory.configured():
+        return None                                    # directory sign-in was turned off, so its sessions stop working
     if t - s["last_seen_ts"] > TOUCH_EVERY:
         with db.tx() as c:
             c.execute("UPDATE sessions SET last_seen_ts=? WHERE token_hash=?", (t, h))

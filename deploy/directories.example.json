@@ -1,0 +1,31 @@
+{
+  "directories": [
+    {
+      "name": "corp",
+      "type": "ad",
+      "url": "ldaps://dc1.corp.example.com",
+      "caFile": "/etc/falconscan/corp-ca.pem",
+      "baseDn": "DC=corp,DC=example,DC=com",
+      "bindDn": "CN=svc-falconscan,OU=Service Accounts,DC=corp,DC=example,DC=com",
+      "bindPasswordEnv": "FALCON_CORP_BIND_PASSWORD",
+      "groupRoles": {
+        "CN=Falcon Admins,OU=Groups,DC=corp,DC=example,DC=com": "admin",
+        "CN=Falcon Assessors,OU=Groups,DC=corp,DC=example,DC=com": "assessor",
+        "CN=Falcon Viewers,OU=Groups,DC=corp,DC=example,DC=com": "viewer"
+      }
+    },
+    {
+      "name": "lab",
+      "type": "ldap",
+      "url": "ldap://ldap.lab.example.com",
+      "startTls": true,
+      "baseDn": "dc=lab,dc=example,dc=com",
+      "bindDn": "cn=falconscan,dc=lab,dc=example,dc=com",
+      "bindPasswordEnv": "FALCON_LAB_BIND_PASSWORD",
+      "userFilter": "(uid={name})",
+      "groupRoles": {
+        "cn=security,ou=groups,dc=lab,dc=example,dc=com": "assessor"
+      }
+    }
+  ]
+}

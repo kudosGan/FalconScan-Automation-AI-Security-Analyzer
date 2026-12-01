@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import auth
 import pp_client
+import activetest
 import agentscan  # noqa: F401  (registers the AI rule guidance)
 import customrules
 import dispatch
@@ -15,6 +16,7 @@ import rpascan  # noqa: F401  (registers the RPA rule guidance)
 import gate
 import pdf
 import scanner
+import webfetch
 import webscan
 from flowio import extract_solution, normalize as _normalize
 from platforms import PLATFORMS
@@ -170,10 +172,48 @@ def report_pdf(req: PdfRequest):
 
 
 def _log_site_checks(request: Request, files: list[UploadedFile]) -> None:
-    """Record who had the server visit which website."""
+    """Record who had the server visit which website, or send package names to the vulnerability database."""
     for f in files:
+        if webscan.wants_library_lookup(f.content):
+            enterprise.log_library_lookup(request, str(f.content.get("name") or f.filename), len(f.content.get("packages") or []))
         if webscan.kind_of(f.content) == webscan.SITE_FORMAT:
             enterprise.log_site_check(request, str(f.content.get("url", "")), str(f.content.get("environment", "")))
+
+
+class PentestRequest(BaseModel):
+    url: str
+    pages: list[str]
+    environment: str
+    confirmed: bool = False
+
+
+@app.get("/pentest/config")
+def pentest_config():
+    """Whether safe penetration checks are on, and which sites the administrator approved."""
+    return {"enabled": activetest.enabled(), "targets": activetest.approved_targets() if activetest.enabled() else [], "proofPath": activetest.PROOF_PATH}
+
+
+@app.get("/pentest/token")
+def pentest_token(url: str):
+    """The line an approved site has to publish to show that its owner agrees to the checks."""
+    try:
+        return {"token": activetest.token_for(url), "address": activetest.origin(url) + activetest.PROOF_PATH}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/pentest/run")
+def pentest_run(req: PentestRequest, request: Request):
+    """Send the three safe probes to listed pages of an approved Development or Test site. See activetest for the rules."""
+    shown = webfetch.shown(req.url)[:200]
+    enterprise.log_pentest(request, "pentest.start", shown, {"environment": req.environment[:20], "pages": len(req.pages), "confirmed": req.confirmed})
+    try:
+        result = activetest.run(req.url, req.pages, req.environment, req.confirmed)
+    except ValueError as e:
+        enterprise.log_pentest(request, "pentest.refused", shown, {"why": str(e)[:300]})
+        raise HTTPException(400, str(e))
+    enterprise.log_pentest(request, "pentest.finish", shown, {"findings": len(result["findings"]), "tested": result["testedParameters"]})
+    return {"result": result}
 
 
 class Waiver(BaseModel):

@@ -114,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--environment", choices=webscan.ENVIRONMENTS, default="Production", help="which environment --web-url is")
     ap.add_argument("--when", choices=webscan.PHASES, default="Routine check", help="recorded in the report for --web-url")
     ap.add_argument("--i-am-authorized", action="store_true", help="confirms that you own the sites given or have permission to test them")
+    ap.add_argument("--check-libraries", action="store_true",
+                    help="with --web-code: look package names and versions up in OSV.dev (they are sent to that outside service; code is not)")
     ap.add_argument("--policy", help="gate / scan policy JSON file")
     ap.add_argument("--fail-on", choices=["High", "Medium", "Low", "none"], help="overrides failOn in the policy")
     ap.add_argument("--format", choices=["text", "json", "sarif"], default="text")
@@ -145,6 +147,9 @@ def main(argv: list[str] | None = None) -> int:
     if a.web_url and not a.i_am_authorized:
         print("error: --web-url needs --i-am-authorized: only test sites that you own or have permission to test", file=sys.stderr)
         return 2
+    if a.check_libraries and not a.web_code:
+        print("error: --check-libraries needs --web-code", file=sys.stderr)
+        return 2
     for raw in a.web_code:
         p = pathlib.Path(raw)
         try:
@@ -154,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
                 got = webscan.read_project_zip(p.name, p.read_bytes())
             else:
                 raise ValueError("give a folder or a .zip file")
-            items.extend({"file": f["filename"], "content": f["content"]} for f in got["flows"])
+            items.extend({"file": f["filename"], "content": {**f["content"], **({"libraryLookup": True} if a.check_libraries else {})}} for f in got["flows"])
             if got.get("warning"):
                 errors.append(f"{raw}: {got['warning']}")
         except (OSError, ValueError) as e:

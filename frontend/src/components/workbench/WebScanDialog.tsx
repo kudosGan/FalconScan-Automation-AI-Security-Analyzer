@@ -36,6 +36,7 @@ export default function WebScanDialog({ apps, selectedId, canRepeat, onCancel, o
   const [everyMinutes, setEvery] = useState(0);
   const [failOn, setFailOn] = useState("High");
   const [allowed, setAllowed] = useState(false);
+  const [libraries, setLibraries] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -57,7 +58,7 @@ export default function WebScanDialog({ apps, selectedId, canRepeat, onCancel, o
         const got = await api.extractWeb(zip.name, await toBase64(zip));
         if (!got.flows.length) throw new Error(got.warning ?? "No web application source was found, so nothing was scanned.");
         // One fixed name, so that adding newer code to the same application replaces the old code.
-        files.push({ filename: "Web code.json", content: got.flows[0].content as FlowFile["content"] });
+        files.push({ filename: "Web code.json", content: { ...(got.flows[0].content as Record<string, unknown>), ...(libraries ? { libraryLookup: true } : {}) } as FlowFile["content"] });
       }
       for (const environment of sites) {
         files.push({ filename: `Web site (${environment}).json`, content: { format: "web-site", url: urls[environment].trim().split(/[?#]/)[0], environment, phase: timing, authorized: true } });
@@ -88,6 +89,13 @@ export default function WebScanDialog({ apps, selectedId, canRepeat, onCancel, o
           <fieldset className="wiz-group"><legend>Source code (optional)</legend>
             <input type="file" accept=".zip" aria-label="Source code .zip" onChange={(e) => setZip(e.target.files?.[0] ?? null)} />
             <p className="muted">A .zip of the project folder, including its pipeline files and lock file. Libraries and build output are skipped. Typed secrets are removed before anything is saved. The code is never run.</p>
+            {zip && (
+              <>
+                <label className="web-confirm"><input type="checkbox" checked={libraries} onChange={(e) => setLibraries(e.target.checked)} />
+                  Check libraries for known vulnerabilities</label>
+                <p className="muted">If ticked, package names, versions and the package system are sent to OSV.dev, an outside vulnerability database. Your code is not sent. The choice is saved with the code, so later scans and repeats send them again. Do not tick it if your package names are confidential.</p>
+              </>
+            )}
           </fieldset>
 
           <fieldset className="wiz-group"><legend>Running site addresses (optional)</legend>

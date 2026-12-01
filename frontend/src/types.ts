@@ -75,9 +75,14 @@ export type FixResult = {
 
 // ---- accounts, shared data, schedules and tickets ----
 export type Role = "viewer" | "assessor" | "admin";
-export type SessionUser = { id: number; username: string; displayName: string; role: Role };
-export type AccountState = { authEnabled: boolean; setupRequired: boolean; github?: boolean; user: SessionUser | null };
-export type AdminUser = SessionUser & { active: boolean; createdAt: string | null; lastLogin: string | null; locked: boolean };
+export type SessionUser = { id: number; username: string; displayName: string; role: Role; source?: string };
+export type AccountState = { authEnabled: boolean; setupRequired: boolean; github?: boolean; directory?: boolean; user: SessionUser | null };
+export type AdminUser = SessionUser & { active: boolean; createdAt: string | null; lastLogin: string | null; locked: boolean; groups?: string[]; directoryStatus?: string };
+export type DirectoryInfo = {
+  directories: { name: string; type: string; server: string; encrypted: boolean; groupRules: { group: string; role: Role }[] }[];
+  problem: string | null; syncMinutes: number;
+};
+export type PentestConfig = { enabled: boolean; targets: string[]; proofPath: string };
 export type AuditEntry = { id: number; ts: string; actor: string; role: string; action: string; target: string; detail: Record<string, unknown>; ip: string; hash: string };
 export type AuditVerify = { ok: boolean; checked: number; brokenAt: number | null; head: string };
 export type Schedule = {

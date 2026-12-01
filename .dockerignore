@@ -1,4 +1,8 @@
 .git
+falconscan.env
+**/falconscan.env
+**/directories.json
+deploy/config
 .github
 **/node_modules
 **/.venv

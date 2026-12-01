@@ -27,6 +27,11 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TEXT NOT NULL,
   last_login TEXT
 );
+CREATE TABLE IF NOT EXISTS app_access (
+  app_id TEXT NOT NULL,
+  principal TEXT NOT NULL,
+  PRIMARY KEY (app_id, principal)
+);
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -105,6 +110,20 @@ CREATE TABLE IF NOT EXISTS audit (
 """
 
 
+# Columns added after the first release. CREATE TABLE IF NOT EXISTS does not add them to a database that already exists.
+ADDED_COLUMNS = {"users": {"source": "TEXT NOT NULL DEFAULT 'local'", "external_id": "TEXT NOT NULL DEFAULT ''",
+                           "login_name": "TEXT NOT NULL DEFAULT ''", "groups_json": "TEXT NOT NULL DEFAULT '[]'",
+                           "directory_status": "TEXT NOT NULL DEFAULT ''"}}
+
+
+def _migrate(c: sqlite3.Connection) -> None:
+    for table, columns in ADDED_COLUMNS.items():
+        have = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+        for name, kind in columns.items():
+            if name not in have:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+
+
 def path() -> str:
     return os.environ.get("FALCON_DB") or str(pathlib.Path(__file__).resolve().parent / "data" / "falconscan.db")
 
@@ -124,6 +143,7 @@ def conn() -> sqlite3.Connection:
         with _init_lock:
             if p not in _ready:
                 c.executescript(SCHEMA)
+                _migrate(c)
                 _ready.add(p)
         cache[p] = c
     return cache[p]

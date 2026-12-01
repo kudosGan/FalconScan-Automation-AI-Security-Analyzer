@@ -24,7 +24,7 @@ function PasswordInput({ value, onChange, autoComplete }: { value: string; onCha
 
 /** Sign-in, or the first-run screen that creates the first administrator. */
 export default function Login() {
-  const { setupRequired, github, login, setup, notice } = useSession();
+  const { setupRequired, github, directory, login, setup, notice } = useSession();
   const [params] = useSearchParams();
   const githubError = params.get("error") || "";
   const [username, setUsername] = useState("");
@@ -62,6 +62,7 @@ export default function Login() {
             <p className="muted or">or use a username and password</p>
           </>
         )}
+        {directory && !setupRequired && <p className="muted">You can use your work directory account. If your name is in more than one directory, enter name@directory.</p>}
         <label>Username<input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus required /></label>
         {setupRequired && <label>Display name (optional)<input value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></label>}
         <label>Password<PasswordInput value={password} onChange={setPassword} autoComplete={setupRequired ? "new-password" : "current-password"} /></label>

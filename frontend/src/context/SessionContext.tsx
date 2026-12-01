@@ -9,6 +9,7 @@ type SessionState = {
   authEnabled: boolean;                // false = single-user mode: no sign-in, data stays in this browser
   setupRequired: boolean;              // true until the first administrator exists
   github: boolean;                     // "Sign in with GitHub" is set up on the server
+  directory: boolean;                  // Active Directory or LDAP sign-in is set up on the server
   user: SessionUser | null;
   notice: string;
   login: (username: string, password: string) => Promise<void>;
@@ -30,13 +31,14 @@ export function SessionProvider({ children, staticSite = false }: { children: Re
   const [authEnabled, setAuthEnabled] = useState(true);
   const [setupRequired, setSetupRequired] = useState(false);
   const [github, setGithub] = useState(false);
+  const [directory, setDirectory] = useState(false);
   const [user, setUser] = useState<SessionUser | null>(null);
   const [notice, setNotice] = useState("");
 
   const refresh = useCallback(async () => {
     try {
       const s = await api.accountState();
-      setAuthEnabled(s.authEnabled); setSetupRequired(s.setupRequired); setGithub(!!s.github); setUser(s.user); setNotice("");
+      setAuthEnabled(s.authEnabled); setSetupRequired(s.setupRequired); setGithub(!!s.github); setDirectory(!!s.directory); setUser(s.user); setNotice("");
     } catch (e) { setNotice((e as Error).message); }
     setReady(true);
   }, []);
@@ -55,5 +57,5 @@ export function SessionProvider({ children, staticSite = false }: { children: Re
   const logout = async () => { try { await api.accountLogout(); } finally { setUser(null); setNotice(""); } };
   const can = (role: Role) => !authEnabled || (user !== null && RANK[user.role] >= RANK[role]);
 
-  return <Ctx.Provider value={{ ready, authEnabled, setupRequired, github, user, notice, login, setup, logout, can }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ ready, authEnabled, setupRequired, github, directory, user, notice, login, setup, logout, can }}>{children}</Ctx.Provider>;
 }

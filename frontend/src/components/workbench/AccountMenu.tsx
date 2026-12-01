@@ -11,7 +11,7 @@ export default function AccountMenu() {
   return (
     <>
       <span className="who" title={`Signed in as ${user.username}`}>{user.displayName}<i className={`role ${user.role}`}>{user.role}</i></span>
-      <button className="btn ghost" onClick={() => setPw(true)}>Password</button>
+      {(!user.source || user.source === "local") && <button className="btn ghost" onClick={() => setPw(true)}>Password</button>}
       <button className="btn ghost" onClick={logout}>Sign out</button>
       {pw && <ChangePasswordDialog onClose={() => setPw(false)} />}
     </>

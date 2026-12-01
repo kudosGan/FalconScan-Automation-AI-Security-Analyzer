@@ -115,7 +115,9 @@ class _Pinned(http.client.HTTPConnection):
 class Session:
     """The requests of one site check, sharing one time and request budget."""
 
-    def __init__(self):
+    def __init__(self, max_requests: int | None = None, total_seconds: float | None = None, require_certificate: bool = False):
+        self.max_requests, self.total_seconds = max_requests, total_seconds
+        self.require_certificate = require_certificate       # stop, instead of recording the problem and carrying on
         self.started, self.count = time.monotonic(), 0
         self.certificate_problem: str | None = None
         self.certificate: dict | None = None
@@ -124,7 +126,8 @@ class Session:
         """One request, no redirects: {url, status, headers: [(name, value)], body, truncated, private}."""
         scheme, host, port, path = parse(url)
         self.count += 1
-        if self.count > MAX_REQUESTS or time.monotonic() - self.started > TOTAL_SECONDS:
+        limit, seconds = self.max_requests or MAX_REQUESTS, self.total_seconds or TOTAL_SECONDS
+        if self.count > limit or time.monotonic() - self.started > seconds:
             raise FetchError("The check reached its limit of time or requests.")
         ip, private = resolve(host, port)
         context = ssl.create_default_context() if scheme == "https" else None
@@ -135,6 +138,8 @@ class Session:
             try:
                 conn.connect()
             except ssl.SSLCertVerificationError as e:
+                if self.require_certificate:
+                    raise FetchError("The site's certificate is not trusted, so nothing was sent.")
                 # Record the problem, then carry on without verification so the other read-only checks still run. Nothing secret is sent.
                 self.certificate_problem = e.verify_message or "the certificate is not trusted"
                 context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
@@ -152,7 +157,7 @@ class Session:
             r = conn.getresponse()
             chunks, size = [], 0
             while size <= MAX_BODY:
-                if time.monotonic() - self.started > TOTAL_SECONDS:
+                if time.monotonic() - self.started > seconds:
                     raise FetchError("The site took too long to answer.")
                 chunk = r.read1(65536)
                 if not chunk:

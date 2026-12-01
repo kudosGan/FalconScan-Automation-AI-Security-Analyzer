@@ -2,7 +2,8 @@ import "./AdminPanel.css";
 import "./AssessmentsTable.css";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "../../api/client";
-import type { AdminUser, AuditEntry, AuditVerify, Role } from "../../types";
+import DirectoryAccess from "./DirectoryAccess";
+import type { AdminUser, Application, AuditEntry, AuditVerify, Role } from "../../types";
 
 const ROLES: Role[] = ["viewer", "assessor", "admin"];
 const ROLE_HELP: Record<Role, string> = {
@@ -31,17 +32,18 @@ function Users() {
       <p className="muted">Roles: {ROLES.map((r) => <span key={r}><b>{r}</b> {ROLE_HELP[r]}. </span>)}</p>
       {msg && <p className="admin-msg" role="status">{msg}</p>}
       <table className="grid">
-        <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Active</th><th>Last sign-in</th><th>Status</th><th /></tr></thead>
+        <thead><tr><th>Username</th><th>Name</th><th>From</th><th>Role</th><th>Active</th><th>Last sign-in</th><th>Status</th><th /></tr></thead>
         <tbody>
           {users.map((u) => (
             <tr key={u.id} className="row">
-              <td>{u.username}</td><td>{u.displayName}</td>
-              <td><select value={u.role} onChange={(e) => act(() => api.adminUpdateUser(u.id, { role: e.target.value as Role }), `${u.username} is now ${e.target.value}.`)}>
+              <td title={(u.groups ?? []).join("\n")}>{u.username}</td><td>{u.displayName}</td>
+              <td>{!u.source || u.source === "local" ? "Local" : u.source}</td>
+              <td><select disabled={!!u.source && u.source !== "local"} title={u.source && u.source !== "local" ? "Set by directory group rules" : ""} value={u.role} onChange={(e) => act(() => api.adminUpdateUser(u.id, { role: e.target.value as Role }), `${u.username} is now ${e.target.value}.`)}>
                 {ROLES.map((r) => <option key={r}>{r}</option>)}</select></td>
               <td><input type="checkbox" checked={u.active} onChange={(e) => act(() => api.adminUpdateUser(u.id, { active: e.target.checked }), `${u.username} ${e.target.checked ? "re-enabled" : "disabled"}.`)} /></td>
               <td>{u.lastLogin ? new Date(u.lastLogin).toLocaleString() : "never"}</td>
-              <td>{u.locked ? <>Locked <button onClick={() => act(() => api.adminUpdateUser(u.id, { unlock: true }), `${u.username} unlocked.`)}>Unlock</button></> : u.active ? "OK" : "Disabled"}</td>
-              <td>{reset?.id === u.id
+              <td>{u.directoryStatus ? <span className="bad-text">{u.directoryStatus.replace(/_/g, " ")}</span> : u.locked ? <>Locked <button onClick={() => act(() => api.adminUpdateUser(u.id, { unlock: true }), `${u.username} unlocked.`)}>Unlock</button></> : u.active ? "OK" : "Disabled"}</td>
+              <td>{u.source && u.source !== "local" ? <span className="muted">Password in directory</span> : reset?.id === u.id
                 ? <span className="inline-form"><input type="password" placeholder="New password (12+ characters)" value={reset.password} autoFocus
                     onChange={(e) => setReset({ id: u.id, password: e.target.value })} />
                     <button onClick={() => act(async () => { await api.adminUpdateUser(u.id, { password: reset.password }); setReset(null); }, `Password reset for ${u.username}; their sessions were ended.`)}>Save</button>
@@ -104,16 +106,17 @@ function Audit() {
   );
 }
 
-export default function AdminPanel() {
-  const [tab, setTab] = useState<"users" | "audit">("users");
+export default function AdminPanel({ apps }: { apps: Application[] }) {
+  const [tab, setTab] = useState<"users" | "audit" | "access">("users");
   return (
     <div className="pane-pad admin-pane">
       <h3>Administration</h3>
       <div className="subtabs">
         <button className={tab === "users" ? "on" : ""} onClick={() => setTab("users")}>Users</button>
+        <button className={tab === "access" ? "on" : ""} onClick={() => setTab("access")}>Directory &amp; access</button>
         <button className={tab === "audit" ? "on" : ""} onClick={() => setTab("audit")}>Audit log</button>
       </div>
-      {tab === "users" ? <Users /> : <Audit />}
+      {tab === "users" ? <Users /> : tab === "access" ? <DirectoryAccess apps={apps} /> : <Audit />}
     </div>
   );
 }

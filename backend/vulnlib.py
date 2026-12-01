@@ -1,0 +1,251 @@
+"""Libraries with known vulnerabilities, looked up in the OSV.dev database (https://osv.dev).
+
+Two separate steps:
+  * collect(): reads exact package versions from lock files and .NET project files while the project is being read. Nothing
+    leaves the computer.
+  * lookup(): runs only for a scan where the person chose it. It sends package names, versions and the package system (npm or
+    NuGet) to api.osv.dev, and asks for the details of the problems found. No code, file names or paths are sent. An
+    administrator can turn it off with FALCON_LIBRARY_LOOKUP=off, and keep private packages from being sent by listing
+    the start of their names in FALCON_LIBRARY_PRIVATE_PREFIXES (for example "@mycompany/,MyCompany.").
+
+Packages that come from somewhere other than the public registries are left out. That cannot be recognised in every case, so
+use the prefix list for private package names. A clean result means OSV.dev lists nothing for the versions that were sent.
+"""
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+from urllib.parse import quote, urlsplit
+
+API = "https://api.osv.dev/v1"
+USER_AGENT = "FalconScan-LibraryCheck/1.0"
+MAX_PACKAGES = 3000
+MAX_LOCK_BYTES = 8 * 1024 * 1024
+MAX_DETAILS = 150
+MAX_RESPONSE = 5 * 1024 * 1024
+BATCH = 1000
+TOTAL_SECONDS = 90
+PUBLIC_REGISTRIES = {"registry.npmjs.org", "registry.yarnpkg.com"}
+VERSION = re.compile(r"^\d[0-9A-Za-z.\-+_]{0,60}$")
+NAMES = {"npm": re.compile(r"^(@[a-z0-9~\-][a-z0-9._~\-]{0,100}/)?[A-Za-z0-9~\-][A-Za-z0-9._~\-]{0,150}$"),
+         "NuGet": re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._\-]{0,150}$")}
+SCOPE_REGISTRY = re.compile(r"(?im)^\s*(@[a-z0-9._~\-]+):registry\s*=\s*(\S+)")
+CSPROJ_PACKAGE = re.compile(r"""(?i)<Package(?:Reference|Version)\b[^>]{0,300}?\bInclude\s*=\s*"([^"]{1,200})"[^>]{0,300}?\bVersion\s*=\s*"\[?([^"\],]{1,60})\]?\"""")
+CONFIG_PACKAGE = re.compile(r"""(?i)<package\b[^>]{0,100}?\bid\s*=\s*"([^"]{1,200})"[^>]{0,100}?\bversion\s*=\s*"([^"]{1,60})\"""")
+YARN_HEAD = re.compile(r'^"?((?:@[^@/"\s]+/)?[^@/"\s]+)@')
+YARN_VERSION = re.compile(r'^\s+version:?\s+"?([^"\s]+)"?\s*$')
+YARN_RESOLVED = re.compile(r'^\s+resolved\s+"([^"]+)"')
+PNPM_ENTRY = re.compile(r"^  '?/?((?:@[^@/'\s]+/)?[^@/'\s(]+)(?:@|/)(\d[^'():\s_]*)[^:]*'?:\s*$")
+LOCK_NAMES = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "packages.lock.json")
+UNSUPPORTED_LOCKS = ("bun.lock", "bun.lockb")
+
+
+class LookupError_(Exception):
+    pass
+
+
+def _public(url: str) -> bool:
+    return (urlsplit(url).hostname or "") in PUBLIC_REGISTRIES
+
+
+def _from_package_lock(text: str):
+    """(name, version, from a public registry) for package-lock.json, versions 1 to 3."""
+    data = json.loads(text)
+    if isinstance(data.get("packages"), dict):
+        for where, info in data["packages"].items():
+            if "node_modules/" not in where or not isinstance(info, dict) or info.get("link"):
+                continue
+            resolved = info.get("resolved")
+            yield info.get("name") or where.rsplit("node_modules/", 1)[1], str(info.get("version", "")), not resolved or _public(str(resolved))
+        return
+    todo = [data.get("dependencies") or {}]
+    while todo:
+        for name, info in todo.pop().items():
+            if isinstance(info, dict):
+                resolved = info.get("resolved")
+                yield name, str(info.get("version", "")), not resolved or _public(str(resolved))
+                if isinstance(info.get("dependencies"), dict):
+                    todo.append(info["dependencies"])
+
+
+def _from_yarn(text: str):
+    name = version = None
+    public = True
+    for line in text.split("\n") + [""]:
+        if line and not line.startswith((" ", "#")):
+            if name and version:
+                yield name, version, public
+            head = YARN_HEAD.match(line)
+            local = re.search(r"@(workspace|file|link|portal|patch|git|https?):", line)
+            name, version, public = (head.group(1) if head and not local else None), None, True
+        elif name:
+            v, r = YARN_VERSION.match(line), YARN_RESOLVED.match(line)
+            if v:
+                version = v.group(1)
+            if r:
+                public = _public(r.group(1))
+    if name and version:
+        yield name, version, public
+
+
+def _from_pnpm(text: str):
+    inside = False
+    for line in text.split("\n"):
+        if line and not line.startswith(" "):
+            inside = line.startswith("packages:")
+        elif inside:
+            m = PNPM_ENTRY.match(line)
+            if m:
+                yield m.group(1), m.group(2), True
+
+
+def _from_nuget_lock(text: str):
+    for framework in (json.loads(text).get("dependencies") or {}).values():
+        for name, info in framework.items():
+            if isinstance(info, dict) and info.get("type") != "Project":
+                yield name, str(info.get("resolved", "")), True
+
+
+class Collector:
+    """Gathers the packages of one project, file by file."""
+
+    def __init__(self):
+        self.found: set[tuple[str, str, str]] = set()
+        self.private: set[str] = set()
+        self.private_scopes: set[str] = set()
+        self.problems: list[str] = []
+
+    def add(self, ecosystem: str, name: str, version: str, public: bool = True) -> None:
+        name, version = str(name).strip(), str(version).strip()
+        if not NAMES[ecosystem].match(name) or not VERSION.match(version):
+            return                                    # ranges, variables and addresses are not exact versions
+        if not public:
+            self.private.add(name)
+        else:
+            self.found.add((ecosystem, name, version))
+
+    def npm_settings(self, text: str) -> None:
+        self.private_scopes |= {scope.lower() for scope, url in SCOPE_REGISTRY.findall(text) if not _public(url.strip("\"'"))}
+
+    def lock_file(self, path: str, text: str) -> None:
+        base = path.rsplit("/", 1)[-1].lower()
+        reader, ecosystem = {"package-lock.json": (_from_package_lock, "npm"), "npm-shrinkwrap.json": (_from_package_lock, "npm"),
+                             "yarn.lock": (_from_yarn, "npm"), "pnpm-lock.yaml": (_from_pnpm, "npm"),
+                             "packages.lock.json": (_from_nuget_lock, "NuGet")}[base]
+        try:
+            for name, version, public in reader(text):
+                self.add(ecosystem, name, version, public)
+        except (ValueError, AttributeError, TypeError, RecursionError):
+            self.problems.append(f"{path} could not be read")
+
+    def project_file(self, path: str, text: str) -> None:
+        text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+        rx = CONFIG_PACKAGE if path.lower().endswith("packages.config") else CSPROJ_PACKAGE
+        for name, version in rx.findall(text):
+            self.add("NuGet", name, version)
+
+    def result(self) -> dict:
+        found = sorted(p for p in self.found if not (p[0] == "npm" and p[1].startswith("@") and p[1].split("/")[0].lower() in self.private_scopes))
+        private = self.private | {p[1] for p in self.found if p not in found}
+        problems = list(self.problems)
+        if len(found) > MAX_PACKAGES:
+            problems.append(f"{len(found) - MAX_PACKAGES} packages are over the limit of {MAX_PACKAGES}")
+        return {"packages": [list(p) for p in found[:MAX_PACKAGES]], "privatePackages": len(private), "packageProblems": problems}
+
+
+# ---- the lookup -------------------------------------------------------------------------------------------------------------
+def allowed_by_server() -> bool:
+    return os.environ.get("FALCON_LIBRARY_LOOKUP", "").strip().lower() != "off"
+
+
+def private_prefixes() -> tuple[str, ...]:
+    return tuple(p.strip().lower() for p in os.environ.get("FALCON_LIBRARY_PRIVATE_PREFIXES", "").split(",") if p.strip())
+
+
+def _call(url: str, payload: dict | None = None) -> dict:
+    """One request to OSV.dev. Redirects to another host are refused."""
+    request = urllib.request.Request(url, data=None if payload is None else json.dumps(payload).encode("utf-8"),
+                                     headers={"User-Agent": USER_AGENT, "Content-Type": "application/json", "Accept": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            if urlsplit(response.geturl()).hostname != urlsplit(API).hostname:
+                raise LookupError_("OSV.dev redirected the request elsewhere")
+            body = response.read(MAX_RESPONSE + 1)
+        if len(body) > MAX_RESPONSE:
+            raise LookupError_("the answer was larger than the limit")
+        data = json.loads(body)
+        if not isinstance(data, dict):
+            raise LookupError_("the answer was not in the expected form")
+        return data
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise LookupError_(f"OSV.dev could not be reached or gave an unreadable answer ({type(e).__name__})")
+
+
+def _clean(text, limit: int) -> str:
+    """Text from the database, made safe to show on one line."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f‪-‮⁦-⁩]+", " ", str(text)).strip()[:limit]
+
+
+def _severity(record: dict, vuln_id: str) -> str | None:
+    """High, Medium, Low, or None when the database does not say."""
+    if vuln_id.startswith("MAL-"):
+        return "High"
+    labels = [(record.get("database_specific") or {}).get("severity")]
+    labels += [(a.get("ecosystem_specific") or {}).get("severity") for a in record.get("affected") or [] if isinstance(a, dict)]
+    ranked = {"CRITICAL": "High", "HIGH": "High", "MODERATE": "Medium", "MEDIUM": "Medium", "LOW": "Low"}
+    found = [ranked[str(x).upper()] for x in labels if str(x).upper() in ranked]
+    return min(found, key=("High", "Medium", "Low").index) if found else None
+
+
+def _fixed_in(record: dict, ecosystem: str, name: str) -> list[str]:
+    out = []
+    for affected in record.get("affected") or []:
+        package = affected.get("package") or {}
+        if package.get("ecosystem") == ecosystem and str(package.get("name", "")).lower() == name.lower():
+            out += [_clean(e["fixed"], 40) for r in affected.get("ranges") or [] if r.get("type") != "GIT" for e in r.get("events") or [] if e.get("fixed")]
+    return list(dict.fromkeys(out))
+
+
+def lookup(packages: list) -> dict:
+    """packages: [[system, name, version]] -> {"sent", "heldBack", "findings": [{system, name, version, severity, unrated, issues, malicious}]}.
+    Raises LookupError_ when the check cannot be completed."""
+    if not allowed_by_server():
+        raise LookupError_("the library check is turned off on this server (FALCON_LIBRARY_LOOKUP=off)")
+    valid = [(p[0], p[1], p[2]) for p in packages[:MAX_PACKAGES]
+             if isinstance(p, list) and len(p) == 3 and all(isinstance(x, str) for x in p) and p[0] in NAMES and NAMES[p[0]].match(p[1]) and VERSION.match(p[2])]
+    prefixes = private_prefixes()
+    send = [p for p in valid if not (prefixes and p[1].lower().startswith(prefixes))]
+    started = time.monotonic()
+    hits: list[tuple[tuple, list[str]]] = []
+    for i in range(0, len(send), BATCH):
+        part = send[i:i + BATCH]
+        answer = _call(f"{API}/querybatch", {"queries": [{"package": {"ecosystem": e, "name": n}, "version": v} for e, n, v in part]})
+        results = answer.get("results")
+        if not isinstance(results, list) or len(results) != len(part):
+            raise LookupError_("OSV.dev did not answer for every package")
+        for package, result in zip(part, results):
+            ids = [str(v.get("id", "")) for v in (result or {}).get("vulns") or [] if re.match(r"^[A-Za-z0-9\-.:_]{3,80}$", str(v.get("id", "")))]
+            if ids:
+                hits.append((package, ids))
+        if time.monotonic() - started > TOTAL_SECONDS:
+            raise LookupError_("the check took too long")
+    records: dict[str, dict] = {}
+    for vuln_id in list(dict.fromkeys(i for _, ids in hits for i in ids))[:MAX_DETAILS]:
+        if time.monotonic() - started > TOTAL_SECONDS:
+            break
+        try:
+            records[vuln_id] = _call(f"{API}/vulns/{quote(vuln_id, safe='')}")
+        except LookupError_:
+            pass                                        # the problem is still reported, with its rating shown as unknown
+    findings = []
+    for (ecosystem, name, version), ids in hits:
+        rated = [_severity(records.get(i, {}), i) for i in ids]
+        known = [s for s in rated if s]
+        issues = [{"id": i, "summary": _clean(records.get(i, {}).get("summary", ""), 120),
+                   "fixed": _fixed_in(records.get(i, {}), ecosystem, name)} for i in ids]
+        findings.append({"system": ecosystem, "name": name, "version": version,
+                         "severity": min(known, key=("High", "Medium", "Low").index) if known else "Medium",
+                         "unrated": len(rated) - len(known), "issues": issues, "malicious": any(i.startswith("MAL-") for i in ids)})
+    return {"sent": len(send), "heldBack": len(valid) - len(send), "findings": findings}

@@ -2,6 +2,11 @@
 .env
 .env.*
 !.env.example
+# Team settings with passwords and keys (the *.example files are fine to commit)
+falconscan.env
+*.local.env
+directories.json
+deploy/config/
 *.pem
 *.key
 *.pfx

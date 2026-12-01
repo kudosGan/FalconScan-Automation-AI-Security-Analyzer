@@ -1,0 +1,28 @@
+# systemd service for Falcon Scan on Linux. Steps are in docs/deployment.md.
+[Unit]
+Description=Falcon Scan
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=falconscan
+Group=falconscan
+WorkingDirectory=/opt/falconscan/backend
+Environment=FALCON_DB=/var/lib/falconscan/falconscan.db
+Environment=FALCON_STATIC=/opt/falconscan/frontend/dist
+Environment=FALCON_COOKIE_SECURE=1
+# Secrets and site settings. Keep it readable by root only (chmod 600).
+EnvironmentFile=/etc/falconscan/falconscan.env
+# One process only: the scheduler and the SQLite database assume it. It listens on this computer; a web server in front provides HTTPS.
+ExecStart=/opt/falconscan/venv/bin/uvicorn server:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=5
+StateDirectory=falconscan
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/falconscan
+
+[Install]
+WantedBy=multi-user.target

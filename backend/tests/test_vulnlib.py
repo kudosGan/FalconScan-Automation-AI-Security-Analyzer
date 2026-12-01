@@ -1,0 +1,160 @@
+"""The library vulnerability check. OSV.dev is replaced by a stand-in here, so no test sends anything outside."""
+import io
+import json
+import zipfile
+
+import pytest
+
+import dispatch
+import falconscan
+import vulnlib
+import webscan
+
+LOCK_V3 = json.dumps({"lockfileVersion": 3, "packages": {
+    "": {"name": "shop"},
+    "node_modules/left-lib": {"version": "1.0.0", "resolved": "https://registry.npmjs.org/left-lib/-/left-lib-1.0.0.tgz"},
+    "node_modules/a/node_modules/@scope/deep": {"version": "2.1.0", "resolved": "https://registry.npmjs.org/@scope/deep/-/deep-2.1.0.tgz"},
+    "node_modules/inside-only": {"version": "9.9.9", "resolved": "https://packages.mycompany.test/inside-only-9.9.9.tgz"},
+    "node_modules/linked": {"resolved": "packages/linked", "link": True}}})
+
+
+def project(files: dict, **extra) -> dict:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for path, text in {"index.html": "<p>x</p>", **files}.items():
+            z.writestr(path, text)
+    return {**webscan.read_project_zip("shop.zip", buf.getvalue())["flows"][0]["content"], **extra}
+
+
+def names(content) -> set:
+    return {tuple(p) for p in content["packages"]}
+
+
+@pytest.mark.parametrize("files,expected", [
+    ({"package-lock.json": LOCK_V3}, {("npm", "left-lib", "1.0.0"), ("npm", "@scope/deep", "2.1.0")}),
+    ({"package-lock.json": json.dumps({"dependencies": {"old": {"version": "3.0.0", "dependencies": {"inner": {"version": "4.0.0"}}}}})},
+     {("npm", "old", "3.0.0"), ("npm", "inner", "4.0.0")}),
+    ({"yarn.lock": '# yarn\n\n"left-lib@^1.0.0", left-lib@~1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/left-lib/-/left-lib-1.0.0.tgz"\n\n'
+                   '"@s/b@npm:^2.0.0":\n  version: 2.0.1\n\n"app@workspace:.":\n  version: 0.0.0\n'}, {("npm", "left-lib", "1.0.0"), ("npm", "@s/b", "2.0.1")}),
+    ({"pnpm-lock.yaml": "lockfileVersion: '9.0'\n\npackages:\n\n  left-lib@1.0.0:\n    resolution: {integrity: x}\n\n  '@s/b@2.0.1':\n    engines: {}\n\nsnapshots:\n\n  other@5.0.0: {}\n"},
+     {("npm", "left-lib", "1.0.0"), ("npm", "@s/b", "2.0.1")}),
+    ({"Shop.csproj": '<Project><PackageReference Include="Pay.Lib" Version="2.3.4" /><PackageReference Include="Loose" Version="2.*" />'
+                     '<!-- <PackageReference Include="Old" Version="1.0.0" /> --></Project>', "a.cs": "var a = 1;"}, {("NuGet", "Pay.Lib", "2.3.4")}),
+    ({"packages.lock.json": json.dumps({"dependencies": {"net8.0": {"Pay.Lib": {"type": "Direct", "resolved": "2.3.4"}, "Mine": {"type": "Project"}}}}), "a.cs": "x"},
+     {("NuGet", "Pay.Lib", "2.3.4")}),
+])
+def test_exact_versions_are_read_from_lock_and_project_files(files, expected):
+    assert names(project(files)) == expected
+
+
+def test_private_packages_are_left_out():
+    content = project({"package-lock.json": LOCK_V3, ".npmrc": "@scope:registry=https://packages.mycompany.test/\n"})
+    assert names(content) == {("npm", "left-lib", "1.0.0")} and content["privatePackages"] == 2
+
+
+class FakeOsv:
+    def __init__(self, vulnerable: dict, records: dict):
+        self.vulnerable, self.records, self.calls = vulnerable, records, []
+
+    def __call__(self, url, payload=None):
+        self.calls.append((url, payload))
+        if url.endswith("/querybatch"):
+            return {"results": [{"vulns": [{"id": i} for i in self.vulnerable.get(q["package"]["name"], [])]} for q in payload["queries"]]}
+        return self.records[url.rsplit("/", 1)[1]]
+
+
+@pytest.fixture
+def osv(monkeypatch):
+    monkeypatch.delenv("FALCON_LIBRARY_LOOKUP", raising=False)
+    monkeypatch.delenv("FALCON_LIBRARY_PRIVATE_PREFIXES", raising=False)
+    fake = FakeOsv({"left-lib": ["GHSA-aaaa-bbbb-cccc"]}, {"GHSA-aaaa-bbbb-cccc": {
+        "summary": "Made-up flaw\nsecond line", "database_specific": {"severity": "CRITICAL"},
+        "affected": [{"package": {"ecosystem": "npm", "name": "left-lib"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "1.0.1"}]}]}]}})
+    monkeypatch.setattr(vulnlib, "_call", fake)
+    return fake
+
+
+def lib_findings(content):
+    result = dispatch.scan_any("shop - web code.json", content)
+    return [f for f in result["findings"] if f["ruleId"].startswith("WEB-LIB-")], result
+
+
+def test_nothing_is_sent_unless_the_person_chose_it(osv):
+    found, result = lib_findings(project({"package-lock.json": LOCK_V3}))
+    assert osv.calls == [] and found == [] and result["metadata"]["Library vulnerabilities"].startswith("Not checked")
+
+
+@pytest.mark.parametrize("value", ["true", 1, "yes"])
+def test_only_a_true_choice_counts(osv, value):
+    lib_findings(project({"package-lock.json": LOCK_V3}, libraryLookup=value))
+    assert osv.calls == []
+
+
+def test_a_known_vulnerability_is_reported_and_only_names_and_versions_are_sent(osv):
+    content = project({"package-lock.json": LOCK_V3, "src/secretproject.js": "export const x = 1;"}, libraryLookup=True)
+    found, result = lib_findings(content)
+    assert [(f["ruleId"], f["severity"]) for f in found] == [("WEB-LIB-001", "High")]
+    assert "left-lib 1.0.0" in found[0]["detail"] and "fixed in 1.0.1" in found[0]["detail"] and "\n" not in found[0]["detail"]
+    batch = next(p for u, p in osv.calls if u.endswith("/querybatch"))
+    assert all(set(q) == {"package", "version"} and set(q["package"]) == {"ecosystem", "name"} for q in batch["queries"])
+    sent = json.dumps(batch)
+    assert "inside-only" not in sent and "secretproject" not in sent and "shop" not in sent
+    assert "looked up in OSV.dev" in result["metadata"]["Library vulnerabilities"] and "not sent" in result["metadata"]["Library vulnerabilities"]
+    assert found[0]["fix"] and found[0]["alternative"]
+
+
+def test_company_prefixes_are_never_sent(osv, monkeypatch):
+    monkeypatch.setenv("FALCON_LIBRARY_PRIVATE_PREFIXES", "@scope/, left-")
+    found, _ = lib_findings(project({"package-lock.json": LOCK_V3}, libraryLookup=True))
+    assert osv.calls == [] and [(f["ruleId"], f["severity"]) for f in found] == [("WEB-LIB-002", "High")]
+
+
+@pytest.mark.parametrize("severity,expected", [("HIGH", "High"), ("MODERATE", "Medium"), ("LOW", "Low"), (None, "Medium")])
+def test_severity_follows_the_database(osv, severity, expected):
+    osv.records["GHSA-aaaa-bbbb-cccc"]["database_specific"] = {"severity": severity} if severity else {}
+    found, _ = lib_findings(project({"package-lock.json": LOCK_V3}, libraryLookup=True))
+    assert found[0]["severity"] == expected
+
+
+def test_a_malicious_package_is_high(osv):
+    osv.vulnerable["left-lib"] = ["MAL-2026-1"]
+    osv.records["MAL-2026-1"] = {}
+    found, _ = lib_findings(project({"package-lock.json": LOCK_V3}, libraryLookup=True))
+    assert found[0]["severity"] == "High" and "malicious" in found[0]["detail"]
+
+
+@pytest.mark.parametrize("case", ["unreachable", "short answer", "turned off", "no versions"])
+def test_a_check_that_cannot_finish_is_never_a_pass(osv, monkeypatch, case):
+    files = {"package-lock.json": LOCK_V3}
+    if case == "unreachable":
+        def fail(url, payload=None):
+            raise vulnlib.LookupError_("OSV.dev could not be reached")
+        monkeypatch.setattr(vulnlib, "_call", fail)
+    if case == "short answer":
+        monkeypatch.setattr(vulnlib, "_call", lambda url, payload=None: {"results": []})
+    if case == "turned off":
+        monkeypatch.setenv("FALCON_LIBRARY_LOOKUP", "off")
+    if case == "no versions":
+        files = {"package.json": '{"dependencies": {"left-lib": "^1.0.0"}}'}
+    found, result = lib_findings(project(files, libraryLookup=True))
+    assert [(f["ruleId"], f["severity"]) for f in found] == [("WEB-LIB-002", "High")]
+    assert result["metadata"]["Library vulnerabilities"].startswith("Not checked")
+
+
+def test_missing_details_still_report_the_problem(osv, monkeypatch):
+    def partly(url, payload=None):
+        if "/vulns/" in url:
+            raise vulnlib.LookupError_("no details")
+        return osv(url, payload)
+    monkeypatch.setattr(vulnlib, "_call", partly)
+    found, _ = lib_findings(project({"package-lock.json": LOCK_V3}, libraryLookup=True))
+    assert found[0]["ruleId"] == "WEB-LIB-001" and "no severity rating" in found[0]["detail"]
+
+
+def test_command_line_option(osv, tmp_path, capsys):
+    (tmp_path / "index.html").write_text("<p>x</p>", encoding="utf-8")
+    (tmp_path / "package-lock.json").write_text(LOCK_V3, encoding="utf-8")
+    assert falconscan.main(["--web-code", str(tmp_path)]) == 0 and osv.calls == []
+    assert falconscan.main(["--web-code", str(tmp_path), "--check-libraries"]) == 1
+    assert "WEB-LIB-001" in capsys.readouterr().out
+    assert falconscan.main(["--check-libraries", str(tmp_path)]) == 2

@@ -22,6 +22,7 @@ from urllib.parse import urljoin, urlsplit
 import codesec
 import scanner
 import supplychain
+import vulnlib
 import webfetch
 from modeldriven import (JS_EVAL, JS_HTML, JS_POSTMESSAGE, JS_STORAGE, _lines, _listed, _secret_values, _strip_comments)
 from rpascan import _finish, _http_hits
@@ -110,6 +111,11 @@ def kind_of(content) -> str | None:
     return f if f in (CODE_FORMAT, SITE_FORMAT) else None
 
 
+def wants_library_lookup(content) -> bool:
+    """True when scanning this document would send package names and versions to the vulnerability database."""
+    return bool(kind_of(content) == CODE_FORMAT and content.get("libraryLookup") is True and content.get("packages") and vulnlib.allowed_by_server())
+
+
 # ---- reading a project ----------------------------------------------------------------------------------------------------
 def _find_secrets(path: str, text: str) -> list[str]:
     """The literal credentials in one file."""
@@ -175,11 +181,23 @@ def _build(name: str, entries) -> dict:
     entries = list(entries)
     locks = sorted({path.rsplit("/", 1)[0] + "/" if "/" in path else "" for path, _, _ in entries
                     if path.rsplit("/", 1)[-1].lower() in supplychain.LOCK_FILES and not any(_skipped(p) for p in path.split("/")[:-1])})
+    collector = vulnlib.Collector()                   # exact package versions; nothing is sent anywhere at this stage
     for path, size, read in sorted(entries, key=lambda e: e[0]):
         parts = path.split("/")
         left_out = next((p for p in parts[:-1] if _skipped(p)), None) or _net_output(parts[:-1])
         if left_out:
             skipped_dirs.add(left_out)
+            continue
+        base = parts[-1].lower()
+        if base in vulnlib.UNSUPPORTED_LOCKS:
+            collector.problems.append(f"{path} is a lock file type that is not read")
+        if base in vulnlib.LOCK_NAMES:
+            try:
+                if size > vulnlib.MAX_LOCK_BYTES:
+                    raise OSError
+                collector.lock_file(path, read().decode("utf-8-sig").replace("\r\n", "\n"))
+            except (UnicodeDecodeError, OSError, RuntimeError, zipfile.BadZipFile):
+                collector.problems.append(f"{path} could not be read or is too large")
             continue
         if not TEXT_FILES.search(path) and not any(rx.search(path) for rx in SUPPLY_FILES):
             if OTHER_CODE.search(path):
@@ -195,6 +213,10 @@ def _build(name: str, entries) -> dict:
         except (UnicodeDecodeError, OSError, RuntimeError, zipfile.BadZipFile):
             unread.append({"path": path, "reason": "not readable as text"})
             continue
+        if supplychain.PROJECT_FILE.search(path):
+            collector.project_file(path, text)
+        if base == ".npmrc":
+            collector.npm_settings(text)
         total += size
         if len(files) >= MAX_FILES or total > MAX_TOTAL_BYTES:
             raise ValueError(f"The project has too much source to scan in one go (limit {MAX_FILES} files, {MAX_TOTAL_BYTES // (1024 * 1024)} MB). "
@@ -209,7 +231,7 @@ def _build(name: str, entries) -> dict:
     if not code:
         return {"flows": [], "skipped": notes, "warning": NOTHING_READ}
     safe = re.sub(r"[^\w .()\-]+", "_", name).strip(" .")[:80] or "web app"
-    doc = {"format": CODE_FORMAT, "name": safe, "files": files, "unread": unread, "skippedFolders": sorted(skipped_dirs), "lockFolders": locks}
+    doc = {"format": CODE_FORMAT, "name": safe, "files": files, "unread": unread, "skippedFolders": sorted(skipped_dirs), "lockFolders": locks, **collector.result()}
     return {"flows": [{"filename": f"{safe} - web code.json", "content": doc}], "skipped": notes}
 
 
@@ -370,6 +392,7 @@ def _scan_code(filename: str, content: dict, add) -> tuple[str, str, str, list, 
     if unread:
         add("Medium", "WEB-COV-001", "Part of the application was not scanned",
             f"{len(unread)} file(s) were not read: {_listed([str(u.get('path')) for u in unread])}.", "flow", ["unread"])
+    libraries = _check_libraries(content, add, steps)
     framework = "Next.js" if any(n.startswith("next.config.") for n in names) else None
     if any(n.endswith(codesec.CSHARP) for n in names):
         framework = f"{framework} and .NET" if framework else ".NET"
@@ -382,8 +405,48 @@ def _scan_code(filename: str, content: dict, add) -> tuple[str, str, str, list, 
     services = sorted({h for f in files if not TEST_FILE.search(str(f.get("path", ""))) for h in OUTSIDE_HOST.findall(f["text"])
                        if not any(h.lower() == x or h.lower().endswith("." + x) for x in NAME_ONLY_HOSTS)})
     md = {"Outside addresses named in the files": _listed(services, 20) or None, "Files scanned": len(files), "Files not read": len(unread) or None, "Framework seen": framework,
-          "Folders left out": ", ".join(content.get("skippedFolders") or []) or None, "Library vulnerabilities": "Not checked (no online lookup)"}
+          "Folders left out": ", ".join(content.get("skippedFolders") or []) or None, "Library vulnerabilities": libraries}
     return name, "Web application", "Source code", steps, md
+
+
+def _check_libraries(content: dict, add, steps: list) -> str:
+    """Looks the project's packages up only when the person chose it for this application. Returns the line for the scan details."""
+    if content.get("libraryLookup") is not True:
+        return "Not checked (no online lookup)"
+    packages = content.get("packages") if isinstance(content.get("packages"), list) else []
+    problems = [str(x) for x in content.get("packageProblems") or []]
+
+    def incomplete(why: str, severity: str = "High") -> None:
+        add(severity, "WEB-LIB-002", "Libraries were not fully checked", why, "flow", ["libraries", why[:40] if severity == "Medium" else "failed"])
+
+    if not packages:
+        incomplete("The library check was chosen, but no exact versions of public packages were found. Include the lock file "
+                   "(package-lock.json, yarn.lock, pnpm-lock.yaml or packages.lock.json) or the .NET project file, and add the code again."
+                   + (f" {_listed(problems)}." if problems else ""))
+        return "Not checked: no exact package versions found"
+    try:
+        got = vulnlib.lookup(packages)
+    except vulnlib.LookupError_ as e:
+        incomplete(f"The library check was chosen but did not finish: {e}. Do not treat the libraries as passed.")
+        return "Not checked: the lookup did not finish"
+    if not got["sent"]:
+        incomplete("The library check was chosen, but every package was held back as private, so nothing was looked up.")
+        return "Not checked: every package was held back as private"
+    steps.append(_step("libraries", "Libraries", "Libraries", {"lookedUp": got["sent"], "withKnownIssues": len(got["findings"])}))
+    for f in got["findings"]:
+        shown = []
+        for i in f["issues"][:4]:
+            shown.append(i["id"] + (f" ({i['summary']})" if i["summary"] else "") + (f", fixed in {_listed(i['fixed'], 3)}" if i["fixed"] else ""))
+        more = f" and {len(f['issues']) - 4} more" if len(f["issues"]) > 4 else ""
+        note = (" OSV.dev reports this package as malicious: treat it as a possible incident." if f["malicious"] else "")
+        note += f" {f['unrated']} of these have no severity rating here." if f["unrated"] else ""
+        add(f["severity"], "WEB-LIB-001", "Library with a known vulnerability",
+            f"{f['name']} {f['version']} ({f['system']}): {'; '.join(shown)}{more}.{note}", "libraries", ["libraries", f["system"], f["name"], f["version"]])
+    private = (content.get("privatePackages") or 0) + got["heldBack"]
+    if problems:
+        incomplete(f"Some package information was not read: {_listed(problems)}.", "Medium")
+    return (f"{got['sent']} package version(s) looked up in OSV.dev on {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}; "
+            f"{len(got['findings'])} with known issues" + (f"; {private} private package(s) not sent" if private else ""))
 
 
 # ---- checking a running site ------------------------------------------------------------------------------------------------
@@ -623,6 +686,10 @@ FIXES = {
     "WEB-NEXT-001": ["Check the signed-in user and their permission inside the route or action, or confirm that middleware covers it.",
                      "For webhooks, verify the sender's signature."],
     "WEB-NEXT-002": ["Remove the setting, or narrow it to exactly what is needed (for images, list the hosts you trust)."],
+    "WEB-LIB-001": ["Update to a version that includes the fix, then test the application.",
+                    "If there is no fixed version, read the advisory, decide whether your use is affected, and consider replacing the package.",
+                    "For a malicious package: remove it, find out how it arrived, and change any secrets it could reach."],
+    "WEB-LIB-002": ["Fix the reason given and scan again. Until then, check the libraries with another tool."],
     "WEB-CORS-001": ["List the exact websites that may call the server, and never combine a wildcard with credentials."],
     "WEB-HTML-001": ["Host the script yourself, or add integrity and crossorigin attributes for a fixed version."],
     "WEB-COV-001": ["Check the listed parts another way, or reduce their size and scan again. Do not treat them as passed."],
@@ -669,6 +736,8 @@ _ALT = {
     "WEB-REACT-002": ("Use a button", "Replace the link with a button and an onClick handler."),
     "WEB-NEXT-001": ("Check in one place", "Protect the whole path in middleware and test that it covers every route."),
     "WEB-NEXT-002": ("Handle it another way", "Meet the need without the setting, such as converting uploaded SVG files to PNG."),
+    "WEB-LIB-001": ("Remove the need", "Replace the package with built-in features or a maintained alternative."),
+    "WEB-LIB-002": ("Check in the pipeline", "Run your package manager's audit command or a dependency scanner in the build."),
     "WEB-CORS-001": ("Avoid cross-origin calls", "Serve the page and its API from one origin."),
     "WEB-HTML-001": ("Bundle the library", "Install it as a project dependency and ship it with your own files."),
     "WEB-COV-001": ("Scan it separately", "Zip the missed part on its own and scan it."),

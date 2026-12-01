@@ -12,12 +12,15 @@ import threading
 import time
 from datetime import datetime, timezone
 
+import accounts
 import audit
 import db
+import directory
 import dispatch
 import gate
 import store
 import webfetch
+import webscan
 
 MIN_INTERVAL = 15
 MAX_FILES = 300
@@ -174,6 +177,9 @@ def run(sid: int, actor: str = "scheduler", now: float | None = None) -> dict:
                                       {"disabled": pol["disabled"], "severity": pol["severity"]})
             results += [gate.not_scanned(name, reason) for name, reason in missed]     # saved with the assessment, so it shows there too
             for f in files:      # a website is visited again on every run; record each visit
+                if webscan.wants_library_lookup(f["content"]):
+                    audit.log(f"schedule:{s['name']}", "web.library.lookup", str(f["content"].get("name") or f["filename"])[:200],
+                              {"packages": len(f["content"].get("packages") or []), "sentTo": "api.osv.dev"}, role="system")
                 if isinstance(f["content"], dict) and f["content"].get("format") == "web-site":
                     audit.log(f"schedule:{s['name']}", "web.site.check", webfetch.shown(str(f["content"].get("url", "")))[:200],
                               {"environment": str(f["content"].get("environment", ""))[:20]}, role="system")
@@ -220,17 +226,35 @@ def run_due(now: float | None = None) -> list[int]:
     return ran
 
 
+def directory_minutes() -> int:
+    """How often directory accounts are re-checked. 0 turns the timer off."""
+    try:
+        return max(0, int(os.environ.get("FALCON_DIRECTORY_SYNC_MINUTES", "15")))
+    except ValueError:
+        return 15
+
+
 def _loop() -> None:
+    last_sync = 0.0
     while not _stop.wait(30):
         try:
-            run_due()
+            if os.environ.get("FALCON_SCHEDULER", "on").lower() not in ("off", "0", "false"):
+                run_due()
         except Exception:
             pass                                        # never let one bad cycle stop the scheduler
+        try:
+            minutes = directory_minutes()
+            if directory.configured() and minutes and time.time() - last_sync >= minutes * 60:
+                last_sync = time.time()
+                accounts.sync_directories()
+        except Exception as e:
+            audit.log("directory", "directory.sync_failed", "", {"why": str(e)[:200]})
 
 
 def start() -> None:
     global _thread
-    if os.environ.get("FALCON_SCHEDULER", "on").lower() in ("off", "0", "false") or (_thread and _thread.is_alive()):
+    off = os.environ.get("FALCON_SCHEDULER", "on").lower() in ("off", "0", "false")
+    if (off and not directory.configured()) or (_thread and _thread.is_alive()):
         return
     _stop.clear()
     _thread = threading.Thread(target=_loop, name="falcon-scheduler", daemon=True)

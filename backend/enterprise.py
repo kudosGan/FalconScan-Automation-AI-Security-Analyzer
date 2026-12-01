@@ -14,9 +14,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+import access
 import accounts
 import audit
 import db
+import directory
 import githublogin
 import scheduler
 import store
@@ -52,6 +54,8 @@ def needed_role(method: str, path: str) -> str:
         return "assessor"                       # Power Platform sign-in and tenant listing
     if path.startswith("/account/") or (method, path) == ("POST", "/report/pdf"):
         return "viewer"
+    if (method, path) == ("POST", "/data/report-events"):
+        return "viewer"                         # viewers may export reports, and that is recorded
     return "viewer" if method in SAFE else "assessor"
 
 
@@ -94,6 +98,18 @@ def log_site_check(request: Request, url: str, environment: str, actor: str | No
     audit.log(actor or user["username"], "web.site.check", webfetch.shown(url)[:200], {"environment": environment[:20]}, client_ip(request), user["role"])
 
 
+def log_library_lookup(request: Request, name: str, packages: int) -> None:
+    """An audit entry each time package names and versions are sent to the outside vulnerability database."""
+    user = getattr(request.state, "user", None) or LOCAL_USER
+    audit.log(user["username"], "web.library.lookup", name[:200], {"packages": packages, "sentTo": "api.osv.dev"}, client_ip(request), user["role"])
+
+
+def log_pentest(request: Request, action: str, site: str, detail: dict) -> None:
+    """Every penetration run is recorded when it starts and when it ends or is refused. Page values are never written."""
+    user = getattr(request.state, "user", None) or LOCAL_USER
+    audit.log(user["username"], action, site, detail, client_ip(request), user["role"])
+
+
 def bad(e: Exception, code: int = 400) -> HTTPException:
     return HTTPException(code, str(e))
 
@@ -125,10 +141,11 @@ class PasswordChange(BaseModel):
 @account.get("/account/state")
 def account_state(request: Request):
     if not auth_enabled():
-        return {"authEnabled": False, "setupRequired": False, "github": False, "user": LOCAL_USER}
+        return {"authEnabled": False, "setupRequired": False, "github": False, "directory": False, "user": LOCAL_USER}
     gh = githublogin.configured()
     # With GitHub sign-in configured the allow-list decides who gets in, so the first-administrator form is not offered.
-    return {"authEnabled": True, "setupRequired": accounts.count_users() == 0 and not gh, "github": gh, "user": request.state.user}
+    return {"authEnabled": True, "setupRequired": accounts.count_users() == 0 and not gh, "github": gh,
+            "directory": directory.configured(), "user": request.state.user}
 
 
 @account.post("/account/setup")
@@ -254,6 +271,52 @@ def admin_audit_csv(request: Request):
     return Response(audit.to_csv(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="falconscan-audit.csv"'})
 
 
+@admin.get("/admin/directory")
+def admin_directory():
+    try:
+        return {"directories": directory.describe(), "problem": None, "syncMinutes": scheduler.directory_minutes()}
+    except directory.DirectoryError as e:
+        return {"directories": [], "problem": str(e), "syncMinutes": scheduler.directory_minutes()}
+
+
+@admin.post("/admin/directory/sync")
+def admin_directory_sync(request: Request):
+    result = accounts.sync_directories()
+    _log(request, "directory.sync", "", {k: (v if k != "errors" else len(v)) for k, v in result.items()})
+    return result
+
+
+@admin.post("/admin/directory/{name}/test")
+def admin_directory_test(name: str, request: Request):
+    try:
+        message = directory.test_connection(name)
+    except directory.DirectoryError as e:
+        _log(request, "directory.test", name, {"ok": False})
+        raise bad(e)
+    _log(request, "directory.test", name, {"ok": True})
+    return {"message": message}
+
+
+@admin.get("/admin/access/{app_id}")
+def admin_access(app_id: str):
+    return {"principals": access.get(app_id)}
+
+
+@admin.put("/admin/access/{app_id}")
+def admin_set_access(app_id: str, request: Request, body: dict = Body(...)):
+    entries = body.get("principals")
+    if not isinstance(entries, list):
+        raise HTTPException(400, "principals must be a list.")
+    before = access.get(app_id)
+    try:
+        after = access.set_list(app_id, entries)
+    except ValueError as e:
+        raise bad(e)
+    _log(request, "access.change", app_id, {"added": ", ".join(sorted(set(after) - set(before))) or None,
+                                            "removed": ", ".join(sorted(set(before) - set(after))) or None, "entries": len(after)})
+    return {"principals": after}
+
+
 # ---- shared data -------------------------------------------------------------------------------------------
 data = APIRouter(tags=["data"])
 
@@ -263,13 +326,35 @@ def _log(request: Request, action: str, target: str = "", detail: dict | None = 
     audit.log(u["username"], action, target[:200], detail, client_ip(request), u["role"])
 
 
+def _allow(request: Request, app_id: str | None) -> None:
+    """Refuse an application this person may not see, in the same words as one that does not exist, and record the attempt."""
+    if not access.can_see(me(request), app_id):
+        _log(request, "access.denied", f"application {app_id}", {"reason": "not on the access list"})
+        raise HTTPException(404, "No such application.")
+
+
 @data.get("/data/bootstrap")
-def data_bootstrap():
-    return store.bootstrap()
+def data_bootstrap(request: Request):
+    return access.filter_bootstrap(store.bootstrap(), me(request))
+
+
+REPORTS = ("html", "print", "csv", "sarif", "poam", "saa", "executive", "json")
+
+
+@data.post("/data/report-events")
+def data_report_event(request: Request, body: dict = Body(...)):
+    """The screen builds reports itself and reports each export here, for the audit log."""
+    kind, app_id = str(body.get("report", "")), str(body.get("appId") or "")[:64]
+    if kind not in REPORTS:
+        raise HTTPException(400, "Unknown report type.")
+    _allow(request, app_id)
+    _log(request, "report.export", app_id or "(no application)", {"report": kind, "assessment": str(body.get("assessmentId") or "")[:64]})
+    return {"status": "recorded"}
 
 
 @data.post("/data/applications")
 def data_save_application(request: Request, body: dict = Body(...)):
+    _allow(request, str(body.get("id") or "")[:64])
     try:
         app = store.save_application(body, me(request)["username"])
     except ValueError as e:
@@ -285,6 +370,7 @@ def data_put_application(app_id: str, request: Request, body: dict = Body(...)):
 
 @data.delete("/data/applications/{app_id}")
 def data_delete_application(app_id: str, request: Request):
+    _allow(request, app_id)
     if not store.delete_application(app_id):
         raise HTTPException(404, "No such application.")
     _log(request, "app.delete", app_id)
@@ -293,6 +379,8 @@ def data_delete_application(app_id: str, request: Request):
 
 @data.post("/data/assessments")
 def data_add_assessment(request: Request, body: dict = Body(...)):
+    _allow(request, str(body.get("appId") or "")[:64])
+    _allow(request, access.record_app(str(body.get("id") or "")[:64]))        # an existing record must not be overwritten either
     try:
         rec = store.add_assessment(body, me(request)["username"])
     except ValueError as e:
@@ -302,7 +390,8 @@ def data_add_assessment(request: Request, body: dict = Body(...)):
 
 
 @data.patch("/data/assessments/{rec_id}")
-def data_complete_assessment(rec_id: str):
+def data_complete_assessment(rec_id: str, request: Request):
+    _allow(request, access.record_app(rec_id))
     if not store.set_completed(rec_id):
         raise HTTPException(404, "No such assessment.")
     return {"status": "completed"}
@@ -310,6 +399,7 @@ def data_complete_assessment(rec_id: str):
 
 @data.delete("/data/assessments/{rec_id}")
 def data_delete_assessment(rec_id: str, request: Request):
+    _allow(request, access.record_app(rec_id))
     if not store.delete_assessment(rec_id):
         raise HTTPException(404, "No such assessment.")
     _log(request, "assessment.delete", rec_id)
@@ -325,6 +415,7 @@ def data_delete_all_assessments(request: Request):
 
 @data.put("/data/issues")
 def data_set_issue(request: Request, body: dict = Body(...)):
+    _allow(request, access.app_of_key(str(body.get("key", ""))[:600]))
     try:
         out = store.set_issue(str(body.get("key", "")), me(request)["username"], body.get("status"), body.get("comment"))
     except ValueError as e:
@@ -342,6 +433,14 @@ def data_set_policy(request: Request, body: dict = Body(...)):
 
 @data.post("/data/import")
 def data_import(request: Request, body: dict = Body(...)):
+    for item in list(body.get("applications") or []):
+        if isinstance(item, dict):
+            _allow(request, str(item.get("id") or "")[:64])
+    for item in list(body.get("assessments") or []):
+        if isinstance(item, dict):
+            _allow(request, str(item.get("appId") or "")[:64])
+    for key in list(body.get("issues") or {}):
+        _allow(request, access.app_of_key(str(key)[:600]))
     counts = store.import_bundle(body, me(request)["username"])
     _log(request, "data.import", "", counts)
     return counts
@@ -367,14 +466,23 @@ class SchedulePatch(BaseModel):
 
 
 @sched.get("/schedules")
-def schedules_list():
+def schedules_list(request: Request):
     root = scheduler.scan_root()
-    return {"schedules": scheduler.list_schedules(), "folderSchedules": root is not None, "scanRootName": root.name if root else None,
+    visible = [s for s in scheduler.list_schedules() if access.can_see(me(request), access.schedule_app(s))]
+    return {"schedules": visible, "folderSchedules": root is not None, "scanRootName": root.name if root else None,
             "minIntervalMinutes": scheduler.MIN_INTERVAL}
+
+
+def _allow_schedule(request: Request, sid: int) -> None:
+    row = next((s for s in scheduler.list_schedules() if s["id"] == sid), None)
+    if row:
+        _allow(request, access.schedule_app(row))
 
 
 @sched.post("/schedules")
 def schedules_create(body: ScheduleIn, request: Request):
+    if body.sourceType == "application":
+        _allow(request, body.sourceRef)
     try:
         s = scheduler.create(body.name, body.sourceType, body.sourceRef, body.intervalMinutes, body.failOn, me(request)["username"])
     except ValueError as e:
@@ -385,6 +493,7 @@ def schedules_create(body: ScheduleIn, request: Request):
 
 @sched.patch("/schedules/{sid}")
 def schedules_update(sid: int, body: SchedulePatch, request: Request):
+    _allow_schedule(request, sid)
     try:
         s = scheduler.update(sid, name=body.name, intervalMinutes=body.intervalMinutes, failOn=body.failOn, enabled=body.enabled)
     except ValueError as e:
@@ -395,6 +504,7 @@ def schedules_update(sid: int, body: SchedulePatch, request: Request):
 
 @sched.delete("/schedules/{sid}")
 def schedules_delete(sid: int, request: Request):
+    _allow_schedule(request, sid)
     if not scheduler.delete(sid):
         raise HTTPException(404, "No such schedule.")
     _log(request, "schedule.delete", str(sid))
@@ -403,6 +513,7 @@ def schedules_delete(sid: int, request: Request):
 
 @sched.post("/schedules/{sid}/run")
 def schedules_run(sid: int, request: Request):
+    _allow_schedule(request, sid)
     try:
         return scheduler.run(sid, actor=me(request)["username"])
     except ValueError as e:
@@ -420,6 +531,7 @@ def tickets_config():
 
 @tix.post("/tickets")
 def tickets_create(request: Request, body: dict = Body(...)):
+    _allow(request, access.app_of_key(str(body.get("issueKey") or "")[:600]))
     try:
         t = tickets.create(body, me(request)["username"])
     except tickets.TicketError as e:

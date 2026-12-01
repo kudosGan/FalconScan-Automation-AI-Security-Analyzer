@@ -29,6 +29,7 @@ import { logoReady } from "../lib/logoData";
 import SaaReportDialog from "../components/workbench/SaaReportDialog";
 import NewApplicationWizard from "../components/workbench/NewApplicationWizard";
 import WebScanDialog, { type WebScanRequest } from "../components/workbench/WebScanDialog";
+import PentestDialog, { PENTEST_TYPE, type PentestDone } from "../components/workbench/PentestDialog";
 import WelcomeTab from "../components/workbench/WelcomeTab";
 import HelpHintTab from "../components/workbench/HelpHintTab";
 import PropertiesTab from "../components/workbench/PropertiesTab";
@@ -70,6 +71,7 @@ export default function Workbench() {
   const [finding, setFinding] = useState<FindingRow | null>(null);
   const [wizard, setWizard] = useState(false);
   const [webScan, setWebScan] = useState(false);
+  const [pentest, setPentest] = useState(false);
   const [batch, setBatch] = useState(false);
   const [rulesList, setRulesList] = useState<Rule[]>([]);
   const [ruleCategory, setRuleCategory] = useState("");
@@ -254,6 +256,20 @@ Its saved assessments stay in My Assessments.`)) return;
     await scanApp(target);
   };
 
+  // A penetration run is saved in an application of its own, so it is never compared with, or mistaken for, a code scan.
+  const finishPentest = ({ appId: existing, name, result }: PentestDone) => {
+    setPentest(false);
+    const id = existing || addApp(name, PENTEST_TYPE, "", []);
+    const saved = addScan({ environmentId: "uploaded", results: [result] }, "upload", { appId: id, appName: name, config: "Penetration checks", disabled: [] });
+    note(`Penetration check finished: ${result.findings.length} finding(s).`);
+    setAppId(id); setAssessmentId(saved); setFinding(null); setPerspective("triage"); setBottomTab("findings");
+  };
+
+  // Exports are built in the browser, so each one is reported to the server's audit log.
+  const reportEvent = (report: string, whole = false) => {
+    if (serverMode) api.reportEvent(report, whole ? "" : record?.appId ?? "", whole ? "" : record?.id ?? "").catch((e) => note(`The export was not recorded in the audit log: ${e.message}`));
+  };
+
   const loadSample = () => {
     const id = addApp("Panda Test Samples", "", "", SAMPLE_FLOWS);
     note("Panda Test sample application loaded."); setAppId(id); setCenterTab("properties");
@@ -264,18 +280,19 @@ Its saved assessments stay in My Assessments.`)) return;
     const url = URL.createObjectURL(new Blob([JSON.stringify(record.response, null, 2)], { type: "application/json" }));
     const a = document.createElement("a");
     a.href = url; a.download = `assessment-${record.id}.json`; a.click(); URL.revokeObjectURL(url);
+    reportEvent("json");
     note("Assessment exported.");
   };
 
   const exportCsv = () => {
     if (!record) return;
     download(`falconscan-${record.appName ?? "scan"}-${record.id}.csv`, toCsv(rows, issueOf), "text/csv;charset=utf-8");
-    note("CSV report exported.");
+    note("CSV report exported."); reportEvent("csv");
   };
   const exportHtml = () => {
     if (!record) return;
     openPrintable(toHtml(record, rows, issueOf, diffData));
-    note("HTML report opened: use Print ▸ Save as PDF for a PDF copy.");
+    note("HTML report opened: use Print ▸ Save as PDF for a PDF copy."); reportEvent("html");
   };
 
   // Start fresh: leave the assessment, findings and console. Saved assessments stay in My Assessments.
@@ -298,9 +315,10 @@ Its saved assessments stay in My Assessments.`)) return;
 
   const saaFilename = (ext: string) => `falconscan-saa-${(record?.appName ?? "assessment").replace(/[^\w.-]+/g, "_")}-${record?.id}.${ext}`;
   const saaHtml = (m: SaaMeta) => toSaaHtml(record!, rows, issueOf, diffData, m, rulesList);
-  const saaOpenReport = (m: SaaMeta) => { openPrintable(saaHtml(m)); note("SA&A report opened: use Print > Save as PDF for a PDF copy."); };
-  const saaDownload = (m: SaaMeta) => { download(saaFilename("html"), saaHtml(m), "text/html;charset=utf-8"); note("SA&A report downloaded."); };
+  const saaOpenReport = (m: SaaMeta) => { openPrintable(saaHtml(m)); reportEvent("saa"); note("SA&A report opened: use Print > Save as PDF for a PDF copy."); };
+  const saaDownload = (m: SaaMeta) => { download(saaFilename("html"), saaHtml(m), "text/html;charset=utf-8"); reportEvent("saa"); note("SA&A report downloaded."); };
   const saaPdf = async (m: SaaMeta) => {
+    reportEvent("saa");
     note("Creating the PDF…");
     setBottomTab("console");
     try {
@@ -315,6 +333,7 @@ Its saved assessments stay in My Assessments.`)) return;
   };
   const execHtml = (m: SaaMeta) => toExecHtml(history, apps, (k) => issues.get(k), m);
   const execPdf = async (m: SaaMeta) => {
+    reportEvent("executive", true);
     note("Creating the executive summary PDF…");
     setBottomTab("console");
     try {
@@ -330,7 +349,7 @@ Its saved assessments stay in My Assessments.`)) return;
   const exportPoam = () => {
     if (!record) return;
     download(saaFilename("poam.csv"), toPoamCsv(record, rows, issueOf, rulesList), "text/csv;charset=utf-8");
-    note("POA&M exported (open findings only).");
+    note("POA&M exported (open findings only)."); reportEvent("poam");
   };
 
   // ---- actions behind the menus ----
@@ -439,6 +458,7 @@ Its saved assessments stay in My Assessments.`)) return;
     ] },
     { label: "Scan", items: [
       { icon: "▶", label: "Web application scan…", disabled: !canAssess || working, onClick: () => setWebScan(true), hint: "Code, site addresses, timing and repeat scans" },
+      { icon: "⚠", label: "Safe penetration check…", disabled: !canAssess || working, onClick: () => setPentest(true), hint: "Sends test input to an approved Development or Test site, once" },
       { icon: "▶", label: working ? "Scanning…" : "Scan All Applications", disabled: !canAssess || working || !apps.some((a) => a.flows.length > 0), onClick: scanAll },
       { icon: "▶", label: "Scan Selection", shortcut: "F4", disabled: !canScan, onClick: () => scanApp(), hint: "Scans the selected application" },
       { icon: "↻", label: "Scan Again", disabled: !canAssess || working || !apps.some((a) => a.id === record?.appId && a.flows.length > 0), onClick: scanAgain, hint: "Scans the application of the open assessment again" },
@@ -556,7 +576,7 @@ Its saved assessments stay in My Assessments.`)) return;
                   {centerTab === "platforms" && <PlatformsTab />}
                   {centerTab === "rules" && <RuleLibraryTab rules={rulesList} policy={policy} canEdit={canAssess} category={ruleCategory} onCategory={setRuleCategory} onSavePolicy={saveLibraryPolicy} />}
                   {centerTab === "schedules" && serverMode && <SchedulesPanel apps={apps} canEdit={canAssess} onChanged={reload} />}
-                  {centerTab === "admin" && isAdmin && <AdminPanel />}
+                  {centerTab === "admin" && isAdmin && <AdminPanel apps={apps} />}
                   {centerTab === "assessments" && (
                     <>
                     {dashSince && (
@@ -602,6 +622,7 @@ Its saved assessments stay in My Assessments.`)) return;
       {execOpen && <SaaReportDialog title="Executive summary" systemLabel="Scope" defaultSystem="All applications" onClose={() => setExecOpen(false)}
         onOpen={(m) => openPrintable(execHtml(m))} onDownload={(m) => download("falconscan-executive-summary.html", execHtml(m), "text/html;charset=utf-8")} onPdf={execPdf} />}
       {wizard && <NewApplicationWizard onCancel={() => setWizard(false)} onFinish={finishWizard} onWeb={() => { setWizard(false); setWebScan(true); }} />}
+      {pentest && <PentestDialog apps={apps} onCancel={() => setPentest(false)} onDone={finishPentest} />}
       {webScan && <WebScanDialog apps={apps} selectedId={appId} canRepeat={serverMode} onCancel={() => setWebScan(false)} onStart={startWebScan} />}
     </div>
   );

@@ -269,9 +269,28 @@ To try these checks, upload `samples/Panda Test .NET.zip` (made-up, deliberately
 
 **Supply chain checks** (`WEB-DEP-*`, `WEB-CI-*`) read `package.json` (and whether a lock file is with it), NuGet project and settings
 files, `.npmrc`, and GitHub Actions, Azure Pipelines, GitLab CI and Dockerfile files. The action, trigger, permission and untrusted-text
-rules are written for GitHub Actions. **Nothing is looked up online, so known vulnerabilities in libraries are not checked.** Other package
-systems and pipeline services are not covered. The scan details also list outside addresses named in the files, as a starting list for a
+rules are written for GitHub Actions. These checks look nothing up online. Other package systems and pipeline services are not covered. The scan details also list outside addresses named in the files, as a starting list for a
 supplier review; Falcon Scan cannot judge whether a supplier is secure, and cannot check hardware or operational technology.
+
+**Known vulnerable libraries** (`WEB-LIB-*`) are checked **only when you choose it**: the tick box in the web scan window, or
+`--check-libraries` with `--web-code`. Falcon Scan then sends **package names, versions and the package system (npm or NuGet)** to
+[OSV.dev](https://osv.dev), an outside vulnerability database. Code, file names and the application's name are not sent. The choice is saved
+with the code, so later and scheduled scans send the list again; each time is written to the audit log (in the app, not the command line).
+Exact versions come from `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `packages.lock.json`, `.csproj` and `packages.config`;
+`bun` lock files are not read. Packages that a lock file or `.npmrc` shows coming from a private registry are held back, but that cannot
+always be recognised: list private name prefixes in `FALCON_LIBRARY_PRIVATE_PREFIXES` (for example `@mycompany/,MyCompany.`).
+`FALCON_LIBRARY_LOOKUP=off` turns the lookup off for the whole server. If a chosen check cannot finish, it is reported as a High finding,
+so it does not pass quietly. No finding means OSV.dev listed nothing for the versions sent. It does not show whether your code uses the
+affected part, and does not cover container images or operating system packages.
+
+**Safe penetration checks** (`PT-*` rules) are separate: **Scan ▸ Safe penetration check…**. Unlike everything else, they send test
+input to a running site. All of these must be true: an administrator listed the site and set a key on the server; the site publishes the
+matching verification line; the environment is **Development or Test**; and you confirm that run. Only the pages you list (up to 10, with a
+query parameter) are requested, with GET and a pause between requests, at most 80 requests. Pages whose names suggest a change are
+skipped. The three probes look for input put into a page unescaped, a database error after one quote, and redirects to another site.
+Nothing is crawled, signed in to, extracted or changed on purpose, but **a GET can still change data on a badly built site**, so use a test
+copy with made-up data. Saved scans, schedules and the release gate never start these checks. Save each run's results in their own
+application. This is a limited test, not a penetration test by a person. It has been tried only against practice sites made by its tests.
 
 **Site checks** (`WEB-SITE-*` rules) are read-only `GET` requests: the page, up to 10 of its own scripts and their source maps,
 a cross-origin check, and whether `/.env` and `/.git/HEAD` are public (nothing from them is kept). There is no sign-in, form submission,
@@ -295,6 +314,6 @@ python falconscan.py --web-code ./my-app
 python falconscan.py --web-url https://www.your-site.com --environment Production --when "After release" --i-am-authorized
 ```
 
-**Not covered:** full tracing of data through the program, other server languages, known vulnerabilities in libraries, pages behind sign-in or other pages of the site,
-injection or other attack testing, and server settings that cannot be seen from outside. No findings does not mean an application is secure.
+**Not covered:** full tracing of data through the program, other server languages, pages behind sign-in or other pages of the site,
+attack testing beyond the separate safe penetration checks above, and server settings that cannot be seen from outside. No findings does not mean an application is secure.
 Tested with made-up projects and test sites, Falcon Scan's own React code and one public static site.

@@ -1,0 +1,23 @@
+# Falcon Scan on any computer with Docker (Linux, Windows or macOS). Steps are in docs/deployment.md.
+# It listens on this computer only. Put an HTTPS web server in front before other people use it.
+services:
+  falconscan:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - falconscan-data:/data
+      # Directory sign-in (optional): uncomment, and set FALCON_DIRECTORIES=/config/directories.json in falconscan.env
+      # - ./deploy/config:/config:ro
+    env_file:
+      - path: ./falconscan.env        # not in Git; start from deploy/falconscan.env.example
+        required: false
+    environment:
+      # Set to 1 once people reach it over HTTPS. With 1, signing in over plain http:// does not work.
+      FALCON_COOKIE_SECURE: "${FALCON_COOKIE_SECURE:-0}"
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  falconscan-data:

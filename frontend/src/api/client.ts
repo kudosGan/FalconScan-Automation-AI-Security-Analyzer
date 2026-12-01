@@ -1,5 +1,5 @@
 import type {
-  AccountState, AdminUser, AuditEntry, AuditVerify, Bootstrap, Env, Flow, FixResult, IssueState, LoginInfo, Policy, Role, Rule, ScanRecord,
+  AccountState, AdminUser, AuditEntry, AuditVerify, Bootstrap, DirectoryInfo, Env, Flow, FlowResult, FixResult, PentestConfig, IssueState, LoginInfo, Policy, Role, Rule, ScanRecord,
   ScanResponse, Schedule, SchedulesResponse, SessionUser, SolutionFlows, TicketConfig, TicketLink,
 } from "../types";
 
@@ -72,6 +72,16 @@ export const api = {
     request<{ entries: AuditEntry[]; verify: AuditVerify }>(`/admin/audit?limit=100&action=${encodeURIComponent(action)}${before ? `&before=${before}` : ""}`),
 
   // ---- shared data ----
+  directories: () => request<DirectoryInfo>("/admin/directory"),
+  directorySync: () => request<{ checked: number; updated: number; removed: number; errors: string[] }>("/admin/directory/sync", { method: "POST" }),
+  directoryTest: (name: string) => request<{ message: string }>(`/admin/directory/${encodeURIComponent(name)}/test`, { method: "POST" }),
+  appAccess: (appId: string) => request<{ principals: string[] }>(`/admin/access/${encodeURIComponent(appId)}`),
+  setAppAccess: (appId: string, principals: string[]) => request<{ principals: string[] }>(`/admin/access/${encodeURIComponent(appId)}`, { method: "PUT", ...json({ principals }) }),
+  reportEvent: (report: string, appId: string, assessmentId: string) => request<unknown>("/data/report-events", { method: "POST", ...json({ report, appId, assessmentId }) }),
+  pentestConfig: () => request<PentestConfig>("/pentest/config"),
+  pentestToken: (url: string) => request<{ token: string; address: string }>(`/pentest/token?url=${encodeURIComponent(url)}`),
+  pentestRun: (url: string, pages: string[], environment: string, confirmed: boolean) =>
+    request<{ result: FlowResult }>("/pentest/run", { method: "POST", ...json({ url, pages, environment, confirmed }) }),
   bootstrap: () => request<Bootstrap>("/data/bootstrap"),
   saveApp: (app: unknown) => request<unknown>("/data/applications", { method: "POST", ...json(app) }),
   deleteApp: (id: string) => request<unknown>(`/data/applications/${encodeURIComponent(id)}`, { method: "DELETE" }),

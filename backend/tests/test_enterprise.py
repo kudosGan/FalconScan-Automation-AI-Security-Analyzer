@@ -41,7 +41,7 @@ def signin(name: str, role: str) -> TestClient:
 def test_first_run_needs_the_setup_token_off_the_server_and_only_works_once(secure):
     c = new_client()
     s = c.get("/account/state").json()
-    assert s == {"authEnabled": True, "setupRequired": True, "github": False, "user": None}
+    assert s == {"authEnabled": True, "setupRequired": True, "github": False, "directory": False, "user": None}
     assert c.get("/rules").status_code == 401 and c.post("/scan/upload", json={"files": []}).status_code == 401
     body = {"username": "root", "password": PW, "displayName": "Root"}
     assert c.post("/account/setup", json={**body, "setupToken": "wrong"}).status_code == 403
