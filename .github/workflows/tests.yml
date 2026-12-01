@@ -26,6 +26,9 @@ jobs:
       - run: python -m pytest -q -rf --tb=short 2>&1 | tee pytest.log
         env:
           COLUMNS: "400"                     # keeps the one-line reason for a failure from being cut short
+          # PDF tests on Linux use Google Chrome. The test machine's Microsoft Edge has a wrongly set up security sandbox and
+          # will not start. The sandbox is left on. Empty on Windows, where the app finds a browser itself.
+          FALCON_BROWSER: ${{ runner.os == 'Linux' && '/usr/bin/google-chrome' || '' }}
         shell: bash                          # bash stops with the test's own exit code, even through tee
         working-directory: backend
       - name: Show which tests failed        # shown on the run's summary page; test names and their first error line only
