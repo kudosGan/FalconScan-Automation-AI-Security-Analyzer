@@ -46,6 +46,8 @@ export const api = {
     if (!r.ok) throw await failure(r);
     return r.blob();
   },
+  extractWeb: (filename: string, contentBase64: string) =>
+    request<SolutionFlows>("/web/extract", { method: "POST", ...json({ filename, contentBase64 }) }),
   extractSolution: (filename: string, contentBase64: string) =>
     request<SolutionFlows>("/solution/extract", { method: "POST", ...json({ filename, contentBase64 }) }),
   fixFlow: (filename: string, content: unknown, policy?: Policy) =>

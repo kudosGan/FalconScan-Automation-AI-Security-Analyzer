@@ -120,6 +120,33 @@ export const HELP_HINTS: HelpHint[] = [
     checks: ["Typed secrets, code-execution tools, tools without approval, open-ended tool input, prompt-injection and data-leak paths, wide permissions and model endpoints"],
     notChecked: ["Copilot Studio exports, other agent formats and live prompt testing. The path checks are judgements based on tool names and descriptions."],
   },
+  {
+    id: "web-app", name: "Web application", wizardType: "File ▸ Add Application ▸ Web application (code and site address)",
+    need: "The project's source code as a .zip, the address of the running site, or both.",
+    steps: [
+      "Zip the project folder that holds package.json or your HTML files. You do not need node_modules or build output; they are skipped.",
+      "Choose Scan ▸ Web application scan…",
+      "Add the .zip, and the Development, Test and Production addresses you want checked.",
+      "Confirm that you own the sites or have permission to test them.",
+      "Choose Before release, After release or Routine check, and whether to repeat the scan.",
+      "To check newer code, run the dialog again, choose the same application under Add to, and add the new .zip.",
+    ],
+    checks: [
+      "Code: typed secrets, secret-looking public variables, unsafe HTML and code from text, tokens in browser storage, risky messages between windows.",
+      "React and Next.js: raw HTML rendering, script links, routes that change data with no visible permission check, weak settings.",
+      "Running site: HTTPS and certificate, security headers, cookie settings, cross-origin access, secrets and source maps sent to the browser, public .env and Git files.",
+    ],
+    notChecked: [
+      "Tracing user input through the program, and known vulnerabilities in libraries.",
+      "Pages behind sign-in, other pages of the site, and attack testing such as injection.",
+      "Server settings that cannot be seen from outside.",
+    ],
+    tips: [
+      "These are pattern and settings checks. No findings does not mean the application is secure.",
+      "A site on your own computer or a private network needs FALCON_WEB_PRIVATE_HOSTS set on the server, for example localhost:3000.",
+      "Repeat scans visit the sites again but reuse the code you uploaded.",
+    ],
+  },
 ];
 
 export const BEFORE_YOU_UPLOAD = [

@@ -44,7 +44,7 @@ export default function SchedulesPanel({ apps, canEdit, onChanged }: Props) {
               <td>{s.name}</td><td>{label(s)}</td><td>{every(s.intervalMinutes)}</td><td>{s.failOn === "none" ? "report only" : `fail on ${s.failOn}`}</td>
               <td><input type="checkbox" checked={s.enabled} disabled={!canEdit} onChange={(e) => act(() => api.updateSchedule(s.id, { enabled: e.target.checked }))} /></td>
               <td>{when(s.lastRun)}</td>
-              <td className={s.lastStatus.startsWith("Gate failed") || s.lastStatus.startsWith("Error") ? "bad-text" : ""}>{s.lastStatus || "not run yet"}</td>
+              <td className={s.lastStatus.startsWith("Gate failed") || s.lastStatus.startsWith("Error") || s.lastStatus.includes("NOT scanned") ? "bad-text" : ""}>{s.lastStatus || "not run yet"}</td>
               <td>{s.enabled ? when(s.nextRun) : "paused"}</td>
               <td>{canEdit && <>
                 <button disabled={busy === s.id} onClick={async () => { setBusy(s.id); await act(() => api.runSchedule(s.id), `"${s.name}" ran.`); setBusy(null); }}>{busy === s.id ? "Running…" : "Run now"}</button>{" "}

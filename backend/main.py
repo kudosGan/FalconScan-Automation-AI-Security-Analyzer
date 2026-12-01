@@ -1,7 +1,7 @@
 import base64
 import binascii
 import httpx
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import auth
@@ -15,6 +15,7 @@ import rpascan  # noqa: F401  (registers the RPA rule guidance)
 import gate
 import pdf
 import scanner
+import webscan
 from flowio import extract_solution, normalize as _normalize
 from platforms import PLATFORMS
 from rules import RULES
@@ -119,6 +120,15 @@ class SolutionRequest(BaseModel):
     contentBase64: str
 
 
+@app.post("/web/extract")
+def web_extract(req: SolutionRequest):
+    """Read a web application's source .zip. Typed secrets are removed from the result before it is returned."""
+    try:
+        return webscan.read_project_zip(req.filename, base64.b64decode(req.contentBase64, validate=True))
+    except (ValueError, binascii.Error) as e:
+        raise HTTPException(400, str(e))
+
+
 @app.post("/solution/extract")
 def solution_extract(req: SolutionRequest):
     """Read cloud flows out of a Power Platform solution .zip. The flows come back as ordinary uploads."""
@@ -159,6 +169,13 @@ def report_pdf(req: PdfRequest):
         raise HTTPException(501, str(e))
 
 
+def _log_site_checks(request: Request, files: list[UploadedFile]) -> None:
+    """Record who had the server visit which website."""
+    for f in files:
+        if webscan.kind_of(f.content) == webscan.SITE_FORMAT:
+            enterprise.log_site_check(request, str(f.content.get("url", "")), str(f.content.get("environment", "")))
+
+
 class Waiver(BaseModel):
     ruleId: str
     reason: str = ""
@@ -178,8 +195,9 @@ class GateRequest(BaseModel):
 
 
 @app.post("/gate")
-def release_gate(req: GateRequest):
+def release_gate(req: GateRequest, request: Request):
     """Scan the files and decide whether they may go to production under the given policy."""
+    _log_site_checks(request, req.files)
     policy = req.model_dump(exclude={"files"})
     try:
         results = gate.scan_items([{"file": f.filename, "content": f.content} for f in req.files], policy)
@@ -189,15 +207,15 @@ def release_gate(req: GateRequest):
 
 
 @app.post("/scan/upload")
-def scan_upload(req: UploadRequest):
+def scan_upload(req: UploadRequest, request: Request):
     """Scan flow JSON files supplied by the user. No Microsoft sign-in needed."""
+    _log_site_checks(request, req.files)
     results = []
     for f in req.files:
         try:
             results.append(dispatch.scan_any(f.filename, f.content, req.policy.model_dump() if req.policy else None))
         except Exception as e:
-            results.append({"flowId": f.filename, "name": f.filename, "error": str(e), "findings": [],
-                            "connectors": [], "risk": "Unknown", "score": 0})
+            results.append(gate.failed_result(f.filename, f.content, str(e)))
     return {"environmentId": "uploaded", "results": results}
 
 

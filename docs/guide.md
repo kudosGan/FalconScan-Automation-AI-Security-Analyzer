@@ -53,8 +53,13 @@ A single flow's **Export > Package (.zip)** download works the same way: the flo
 usual package layout and is tested on made-up packages, **not yet on a real export**.
 
 If nothing in a `.zip` can be read, or a file type is not supported, Falcon Scan shows a warning that it was **not scanned**. On the command
-line, a named `.zip` with nothing readable ends with exit code 2. When you scan a **folder** (command line or scheduled folder scan), such a
-`.zip` is only noted on the command line, and a scheduled scan does not show it, so the gate can still pass on the other files.
+line, a named `.zip` with nothing readable ends with exit code 2.
+
+When you scan a **folder** (command line or scheduled folder scan), a `.zip` or `.nupkg` that is damaged or has nothing readable **fails the
+gate** (exit code 1), even if the other files are clean. The report and the saved assessment list it as **NOT scanned**. A waiver cannot
+cover it: fix or remove the file, then scan again. With `--fail-on none` (report only) it is listed but does not fail the run. This applies to
+every archive in the folder, including one that was never meant to be scanned. It does not cover a `.zip` that was only partly read, or an
+unreadable single file such as a damaged `.json`.
 
 API: `POST /solution/extract` (solution or flow package .zip as base64), `POST /fix`, `POST /gate`. In the workbench, drop a solution `.zip` into any file
 dropzone, right-click a flow for **Generate fixed copy**, and use **Scan > Release gate check**.
@@ -242,3 +247,40 @@ Instead of a password, people can sign in with their GitHub account, but only th
 3. The login page then shows **Sign in with GitHub**, and the first-administrator form is hidden. Role changes in `FALCON_GITHUB_USERS` apply at the next sign-in.
 
 Things to know about the free Render plan: the service sleeps when idle (the first visit after a pause takes about a minute), and there is no disk, so the database is wiped whenever it restarts. For data that persists, use a paid plan and uncomment the `disk` section in `render.yaml`. Scheduled scans are off, and PDF reports fall back to the browser's print dialog, because the container has no Chrome or Edge.
+
+## Web applications (HTML, CSS, JavaScript, TypeScript, React, Next.js)
+
+**Scan ▸ Web application scan…** (or **File ▸ Add Application ▸ Web application**) takes the project's source `.zip`, the address of the
+running site in Development, Test and Production, or both. Choose **Before release**, **After release** or **Routine check** (recorded in
+the report), and scan once or repeat every hour, 6 hours, day or week. Repeating needs sign-in to be on.
+
+**Code checks** are pattern and settings checks (`WEB-*` rules). `node_modules`, `.next` and build folders (`dist`, `build`, `out`,
+`dist-*`, `build-*`) are skipped and listed. Tests and minified files are checked for secrets only. Typed secrets are removed when the
+`.zip` is read, so they are not stored. A project over 1,500 files or 6 MB of source is refused; a single file over 600 KB is listed as not
+scanned. Nothing is installed, built or run.
+
+**Site checks** (`WEB-SITE-*` rules) are read-only `GET` requests: the page, up to 10 of its own scripts and their source maps,
+a cross-origin check, and whether `/.env` and `/.git/HEAD` are public (nothing from them is kept). There is no sign-in, form submission,
+crawling or attack input. Cookie values and page contents are not stored. Development sites get a lower severity for a few findings.
+A saved site is only an address: **every scan visits it again**. If it cannot be checked, it is listed as **NOT scanned** and the gate fails.
+Repeat scans use the code you uploaded, not newer code.
+
+**Permission.** Each site needs the confirmation that you own it or may test it, and every visit is written to the audit log. This is the
+person's statement; Falcon Scan does not verify ownership. Check the rules of your hosting provider before testing.
+
+**Private addresses.** The server refuses local and private network addresses. To allow your own development sites, set
+`FALCON_WEB_PRIVATE_HOSTS` to a comma-separated list of hosts (best with the port) and restart the backend, for example
+`FALCON_WEB_PRIVATE_HOSTS=localhost:3000,dev.intranet.example:443`. List only what you need, and never the Falcon Scan server itself or an
+internal admin service: anyone with the assessor role can then have the server read from it. Link-local and cloud metadata addresses are
+always refused. Redirects to another site are not followed. Proxy settings are not used.
+
+**Pipelines:** before a release, scan the code; after it, check the live site.
+
+```
+python falconscan.py --web-code ./my-app
+python falconscan.py --web-url https://www.your-site.com --environment Production --when "After release" --i-am-authorized
+```
+
+**Not covered:** tracing data through the program, known vulnerabilities in libraries, pages behind sign-in or other pages of the site,
+injection or other attack testing, and server settings that cannot be seen from outside. No findings does not mean an application is secure.
+Tested with made-up projects and test sites, Falcon Scan's own React code and one public static site.

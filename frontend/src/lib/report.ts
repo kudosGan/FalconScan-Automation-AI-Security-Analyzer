@@ -1,11 +1,18 @@
 import { logoSrc } from "./logoData";
-import type { IssueState, ScanRecord } from "../types";
+import type { FlowResult, IssueState, ScanRecord } from "../types";
 import type { FindingRow } from "./findingRows";
 import type { Diff } from "./compare";
 
 type IssueOf = (row: FindingRow) => IssueState;
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+
+/** A boxed warning for printed reports, so something that was never scanned cannot be mistaken for a clean one. Empty when all was read. */
+export function notScannedHtml(results: FlowResult[]): string {
+  const missed = results.filter((r) => r.notScanned);
+  return missed.length ? `<div style="padding:10px 14px;border:2px solid #b42318;border-radius:4px;background:#fef3f2;margin:10px 0"><b>Incomplete: ${missed.length} item(s) were NOT scanned.</b> The findings and counts in this report say nothing about their contents.<ul>${
+    missed.map((r) => `<li><b>${esc(r.name)}</b>: ${esc(r.error)}</li>`).join("")}</ul></div>` : "";
+}
 
 export function download(filename: string, text: string, mime: string) {
   const url = URL.createObjectURL(new Blob([text], { type: mime }));
@@ -46,11 +53,12 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d5e2;padding
 td.High{color:#b42318;font-weight:700}td.Medium{color:#b54708;font-weight:700}td.Low{color:#067647;font-weight:700}small{color:#667}td ol{margin:4px 0 0;padding-left:18px}
 @media print{body{margin:8px}}</style></head><body>
 <h1><img src="${logoSrc()}" height="40" style="vertical-align:middle;margin-right:8px" alt="">Falcon Scan: security assessment report</h1><p><small>Automation &amp; AI Security Analyzer</small></p>
-<p>${esc(record.appName ?? "Ad hoc scan")} · ${new Date(record.createdAt).toLocaleString()} · configuration: ${esc(record.config ?? "Normal scan")} · ${flows.length} flow(s)</p>
+<p>${esc(record.appName ?? "Ad hoc scan")} · ${new Date(record.createdAt).toLocaleString()} · configuration: ${esc(record.config ?? "Normal scan")} · ${flows.filter((f) => !f.notScanned).length} flow(s)</p>
+${notScannedHtml(flows)}
 <div class="kpi"><div><b>${rows.length}</b>Findings</div><div><b>${count("High")}</b>High</div><div><b>${count("Medium")}</b>Medium</div><div><b>${count("Low")}</b>Low</div></div>
 ${diff ? `<p>Compared with the previous assessment: <b>${diff.added}</b> new, <b>${diff.fixed.length}</b> fixed, <b>${diff.unchanged}</b> unchanged.</p>` : ""}
 <h2>Flows</h2><table><tr><th>Flow</th><th>Risk</th><th>Findings</th><th>Connectors</th></tr>${flows.map((f) =>
-  `<tr><td>${esc(f.name)}</td><td>${esc(f.risk)}</td><td>${f.findings.length}</td><td>${esc(f.connectors.join(", "))}</td></tr>`).join("")}</table>
+  `<tr><td>${esc(f.name)}</td><td>${f.notScanned ? "<b>NOT SCANNED</b>" : esc(f.risk)}</td><td>${f.notScanned ? "" : f.findings.length}</td><td>${esc(f.connectors.join(", "))}</td></tr>`).join("")}</table>
 <h2>Findings</h2><table><tr><th>Severity</th><th>Status</th><th>Issue</th><th>Where</th><th>Why it is flagged and how to fix it</th></tr>${body}</table>
 <p><small>CWE and OWASP references are indicative mappings to support triage; they are not a compliance certification.</small></p>
 </body></html>`;

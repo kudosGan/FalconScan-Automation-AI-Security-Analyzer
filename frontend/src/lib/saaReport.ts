@@ -1,4 +1,5 @@
 import { logoSrc } from "./logoData";
+import { notScannedHtml } from "./report";
 import type { FrameworkKey, IssueState, Rule, ScanRecord } from "../types";
 import type { FindingRow } from "./findingRows";
 import type { Diff } from "./compare";
@@ -54,6 +55,8 @@ export function toSaaHtml(record: ScanRecord, rows: FindingRow[], issueOf: Issue
   const items = highOnly ? everything.filter(({ r }) => r.severity === "High") : everything;
   const hiddenCount = everything.length - items.length;
   const results = record.response.results;
+  const scanned = results.filter((f) => !f.notScanned);
+  const missed = results.length - scanned.length;
   const st = (r: FindingRow) => issueOf(r).status;
   const openAll = everything.filter(({ r }) => isOpen(st(r)));
   const openRows = items.filter(({ r }) => isOpen(st(r)));
@@ -65,15 +68,17 @@ export function toSaaHtml(record: ScanRecord, rows: FindingRow[], issueOf: Issue
   const system = meta.system.trim() || record.appName || "Not stated";
   const off = record.disabled ?? [];
 
-  const indicator = openBy("High") > 0
+  const found = openBy("High") > 0
     ? { cls: "bad", text: `Not ready for production: ${openBy("High")} High finding(s) are still open. Remediate them, or accept the risk formally, before the system is promoted.` }
     : openBy("Medium") > 0
       ? { cls: "warn", text: `Conditionally ready: no High findings are open, but ${openBy("Medium")} Medium finding(s) need to be tracked in the POA&M.` }
       : { cls: "ok", text: "No High or Medium findings are open at the time of this assessment." };
+  const indicator = !missed ? found : { cls: "bad", text: `Assessment incomplete: ${missed} item(s) were not scanned, so readiness cannot be judged.${
+    openBy("High") > 0 ? ` In the files that were scanned, ${openBy("High")} High finding(s) are still open.` : ""}` };
 
   const flowRows = results.map((f) => {
     const m = f.metadata ?? {};
-    return `<tr><td>${esc(f.name)}</td><td>${esc(m["Type"] ?? "")}</td><td>${esc(f.state ?? m["State"] ?? "")}</td><td>${esc(m["Owner"] ?? "Not in export")}</td><td>${f.triggerCount ?? ""} / ${f.actionCount ?? ""}</td><td>${esc(f.connectors.join(", "))}</td><td class="${esc(f.risk)}">${esc(f.risk)}</td><td>${f.findings.length}</td></tr>`;
+    return `<tr><td>${esc(f.name)}</td><td>${esc(m["Type"] ?? "")}</td><td>${esc(f.state ?? m["State"] ?? "")}</td><td>${esc(m["Owner"] ?? "Not in export")}</td><td>${f.triggerCount ?? ""} / ${f.actionCount ?? ""}</td><td>${esc(f.connectors.join(", "))}</td><td class="${esc(f.risk)}">${f.notScanned ? "<b>NOT SCANNED</b>" : esc(f.risk)}</td><td>${f.notScanned ? "" : f.findings.length}</td></tr>`;
   }).join("");
 
   const statuses = ["Open", "In progress", "Fixed", "Accepted risk", "Noise"];
@@ -142,12 +147,14 @@ ${meta.purpose.trim() ? `<h3>Purpose</h3><p>${esc(meta.purpose)}</p>` : ""}
 
 <h2>1. Executive summary</h2>
 <div class="banner ${indicator.cls}">${esc(indicator.text)}</div>
-<div class="kpi"><div><b>${results.length}</b>Flows assessed</div><div><b>${rows.length}</b>Findings</div><div><b>${openAll.length}</b>Open</div><div class="High"><b>${openBy("High")}</b>Open High</div><div class="Medium"><b>${openBy("Medium")}</b>Open Medium</div><div class="Low"><b>${openBy("Low")}</b>Open Low</div><div><b>${everything.filter(({ r }) => st(r) === "Accepted risk").length}</b>Accepted risk</div><div><b>${fixed}</b>Fixed</div><div><b>${noise}</b>Noise</div></div>
+${notScannedHtml(results)}
+<div class="kpi"><div><b>${scanned.length}</b>Flows assessed</div><div><b>${rows.length}</b>Findings</div><div><b>${openAll.length}</b>Open</div><div class="High"><b>${openBy("High")}</b>Open High</div><div class="Medium"><b>${openBy("Medium")}</b>Open Medium</div><div class="Low"><b>${openBy("Low")}</b>Open Low</div><div><b>${everything.filter(({ r }) => st(r) === "Accepted risk").length}</b>Accepted risk</div><div><b>${fixed}</b>Fixed</div><div><b>${noise}</b>Noise</div></div>
 <p>This indicator comes from an automated static analysis of exported automation definitions. It supports, and does not replace, the judgement of the assessor and the authorizing official.</p>
 ${diff ? `<p>Compared with the previous assessment of this application: <b>${diff.added}</b> new finding(s), <b>${diff.fixed.length}</b> fixed, <b>${diff.unchanged}</b> unchanged.</p>` : ""}
 
 <h2>2. Scope and method</h2>
-<p><b>In scope:</b> ${results.length} definition(s) supplied for ${esc(system)} (Power Automate cloud flows, model-driven solution components, n8n or Make exports, MCP server configurations, AI agent definitions or RPA files from UiPath, Automation Anywhere or Blue Prism), listed below. <b>Method:</b> static analysis of each trigger, action, connection reference and expression, and for AI files each MCP server, tool, permission and instruction text, against the enabled Falcon Scan rules${off.length ? ` (${off.length} switched off in this configuration: ${esc(off.join(", "))})` : " (none switched off)"}. Nothing was executed and no run history was read.</p>
+<p><b>In scope:</b> ${scanned.length} definition(s) supplied for ${esc(system)} (web application code or live sites, Power Automate cloud flows, model-driven solution components, n8n or Make exports, MCP server configurations, AI agent definitions or RPA files from UiPath, Automation Anywhere or Blue Prism), listed below. <b>Method:</b> static analysis of each trigger, action, connection reference and expression, and for AI files each MCP server, tool, permission and instruction text, against the enabled Falcon Scan rules${off.length ? ` (${off.length} switched off in this configuration: ${esc(off.join(", "))})` : " (none switched off)"}. Uploaded files were not executed and no run history was read.${
+    results.some((f) => String(f.metadata?.["Type"] ?? "").startsWith("Live site")) ? " Running websites were checked with read-only requests, without signing in, submitting forms or sending attack input." : ""}</p>
 <p><b>Not covered:</b> runtime behaviour, run history and live model behaviour; tenant settings such as data loss prevention policies, sharing and licensing; the identity and permissions of each connection; network and infrastructure controls; and any automation not supplied for this assessment. Findings reflect the exported definitions at the assessment date only.</p>
 <h3>Flows assessed</h3>
 <table><tr><th>Flow</th><th>Type</th><th>State</th><th>Owner</th><th>Triggers / actions</th><th>Connectors</th><th>Risk</th><th>Findings</th></tr>${flowRows}</table>

@@ -28,6 +28,7 @@ import { toPoamCsv, toSaaHtml, type SaaMeta } from "../lib/saaReport";
 import { logoReady } from "../lib/logoData";
 import SaaReportDialog from "../components/workbench/SaaReportDialog";
 import NewApplicationWizard from "../components/workbench/NewApplicationWizard";
+import WebScanDialog, { type WebScanRequest } from "../components/workbench/WebScanDialog";
 import WelcomeTab from "../components/workbench/WelcomeTab";
 import HelpHintTab from "../components/workbench/HelpHintTab";
 import PropertiesTab from "../components/workbench/PropertiesTab";
@@ -68,6 +69,7 @@ export default function Workbench() {
   const [assessmentId, setAssessmentId] = useState<string | null>(fresh0[0]?.id ?? null);
   const [finding, setFinding] = useState<FindingRow | null>(null);
   const [wizard, setWizard] = useState(false);
+  const [webScan, setWebScan] = useState(false);
   const [batch, setBatch] = useState(false);
   const [rulesList, setRulesList] = useState<Rule[]>([]);
   const [ruleCategory, setRuleCategory] = useState("");
@@ -194,7 +196,9 @@ Its saved assessments stay in My Assessments.`)) return;
   const gateCheck = () => {
     if (!record) return;
     const blocking = rows.filter((r) => r.severity === "High" && !["Fixed", "Accepted risk", "Noise"].includes(issueOf(r).status));
-    note(`Release gate for "${record.appName ?? "assessment"}": ${blocking.length ? "FAILED" : "PASSED"}. Rule: no High finding may be open or in progress; Fixed, Accepted risk and Noise do not block.`);
+    const missed = record.response.results.filter((r) => r.notScanned);
+    note(`Release gate for "${record.appName ?? "assessment"}": ${blocking.length || missed.length ? "FAILED" : "PASSED"}. Rule: no High finding may be open or in progress; Fixed, Accepted risk and Noise do not block. Nothing may be left unscanned.`);
+    missed.forEach((r) => note(`  ${r.name}: ${r.error}`));
     blocking.slice(0, 15).forEach((r) => note(`  High ${r.ruleId} ${r.sink} [${r.source}] ${r.type}`));
     if (blocking.length > 15) note(`  ...and ${blocking.length - 15} more.`);
     note("For a pipeline gate with expiring waivers, use the command line: python falconscan.py <files> --policy gate.json");
@@ -225,6 +229,29 @@ Its saved assessments stay in My Assessments.`)) return;
     const id = addApp(name, desc, dir, flows);
     note(`Application "${name}" created with ${flows.length} flow(s).`);
     setWizard(false); setAppId(id); setCenterTab("properties"); setPerspective("configuration");
+  };
+
+  const startWebScan = async (r: WebScanRequest) => {
+    setWebScan(false);
+    const old = apps.find((a) => a.id === r.appId);
+    const kept = old ? old.flows.filter((f) => !r.files.some((n) => n.filename === f.filename)) : [];
+    let target: Application;
+    if (old) {
+      if (r.files.length) addFlows(old.id, r.files);
+      target = { ...old, flows: [...kept, ...r.files] };
+    } else {
+      const id = addApp(r.name, "Type: Web application", "", r.files);
+      target = { id, name: r.name, description: "Type: Web application", workingDir: "", createdAt: new Date().toISOString(), flows: r.files };
+    }
+    setAppId(target.id);
+    if (r.everyMinutes) {
+      try {
+        await api.saveApp(target);                     // the schedule needs the application to be saved first
+        await api.createSchedule({ name: `${target.name} web scan`, sourceType: "application", sourceRef: target.id, intervalMinutes: r.everyMinutes, failOn: r.failOn });
+        note(`Repeat scan scheduled for "${target.name}". See the Schedules tab.`);
+      } catch (e) { note(`ERROR: the repeat scan was not scheduled: ${(e as Error).message}`); setBottomTab("console"); }
+    }
+    await scanApp(target);
   };
 
   const loadSample = () => {
@@ -369,6 +396,7 @@ Its saved assessments stay in My Assessments.`)) return;
         { label: "Open an existing application", disabled: apps.length === 0,
           items: apps.map((a) => ({ label: a.name, onClick: () => { setAppId(a.id); goTab("properties"); } })) },
         { label: "Import a solution package (.zip)…", onClick: () => setWizard(true), hint: "Opens the new application wizard, which accepts solution .zip files" },
+        { label: "Web application (code and site address)…", onClick: () => setWebScan(true), hint: "Scans HTML, CSS, JavaScript, React and Next.js code, and checks the running site" },
         { label: "Import from Power Platform…", onClick: () => nav(signedIn ? "/scanner" : "/connect") },
         { label: "Load sample application", onClick: loadSample },
       ] },
@@ -410,6 +438,7 @@ Its saved assessments stay in My Assessments.`)) return;
       { icon: "⚙", label: "Preferences (Scan Configuration)…", disabled: !canAssess, onClick: () => setCfgOpen(true) },
     ] },
     { label: "Scan", items: [
+      { icon: "▶", label: "Web application scan…", disabled: !canAssess || working, onClick: () => setWebScan(true), hint: "Code, site addresses, timing and repeat scans" },
       { icon: "▶", label: working ? "Scanning…" : "Scan All Applications", disabled: !canAssess || working || !apps.some((a) => a.flows.length > 0), onClick: scanAll },
       { icon: "▶", label: "Scan Selection", shortcut: "F4", disabled: !canScan, onClick: () => scanApp(), hint: "Scans the selected application" },
       { icon: "↻", label: "Scan Again", disabled: !canAssess || working || !apps.some((a) => a.id === record?.appId && a.flows.length > 0), onClick: scanAgain, hint: "Scans the application of the open assessment again" },
@@ -459,7 +488,7 @@ Its saved assessments stay in My Assessments.`)) return;
       { separator: true },
       { label: "Reset layout", onClick: () => { setPerspective("configuration"); setCenterTab("assessments"); } },
     ] },
-    { label: "Help", items: [{ label: "Help Hint: what to scan and how to get the file", onClick: () => goTab("help") }, { label: `About ${BRAND.name}`, onClick: () => alert(`${BRAND.name}: ${BRAND.tagline}\n\n${BRAND.statement}\n\nScans Power Automate flows, model-driven solutions, UiPath projects, n8n and Make workflows, MCP configurations and AI agent definitions by static analysis.`) }] },
+    { label: "Help", items: [{ label: "Help Hint: what to scan and how to get the file", onClick: () => goTab("help") }, { label: `About ${BRAND.name}`, onClick: () => alert(`${BRAND.name}: ${BRAND.tagline}\n\n${BRAND.statement}\n\nScans Power Automate flows, model-driven solutions, UiPath projects, n8n and Make workflows, MCP configurations and AI agent definitions by static analysis, checks web application code, and checks running websites with read-only requests.`) }] },
   ];
 
   const tab = (id: CenterTab, label: string) => (
@@ -520,7 +549,7 @@ Its saved assessments stay in My Assessments.`)) return;
                   {tab("welcome", "Welcome")}{tab("properties", "Properties")}{tab("assessments", "My Assessments")}{centerTab === "platforms" && tab("platforms", "Platform Integrations")}{centerTab === "rules" && tab("rules", "Rule Library")}{serverMode && tab("schedules", "Schedules")}{isAdmin && tab("admin", "Administration")}{tab("help", "Help Hint")}
                 </div>
                 <div className="center-body">
-                  {centerTab === "welcome" && <WelcomeTab onNewApp={() => setWizard(true)} onSample={loadSample} onHelp={() => setCenterTab("help")} readOnly={!canAssess} />}
+                  {centerTab === "welcome" && <WelcomeTab onNewApp={() => setWizard(true)} onWebScan={() => setWebScan(true)} onSample={loadSample} onHelp={() => setCenterTab("help")} readOnly={!canAssess} />}
                   {centerTab === "help" && <HelpHintTab onNewApp={() => setWizard(true)} readOnly={!canAssess} />}
                   {centerTab === "properties" && <PropertiesTab app={app} onAddFlows={(id, f) => { addFlows(id, f); note(`${f.length} flow file(s) added.`); }}
                     onRemoveFlow={removeFlow} readOnly={!canAssess} onError={(m) => { note(`ERROR: ${m}`); setBottomTab("console"); }} />}
@@ -573,6 +602,7 @@ Its saved assessments stay in My Assessments.`)) return;
       {execOpen && <SaaReportDialog title="Executive summary" systemLabel="Scope" defaultSystem="All applications" onClose={() => setExecOpen(false)}
         onOpen={(m) => openPrintable(execHtml(m))} onDownload={(m) => download("falconscan-executive-summary.html", execHtml(m), "text/html;charset=utf-8")} onPdf={execPdf} />}
       {wizard && <NewApplicationWizard onCancel={() => setWizard(false)} onFinish={finishWizard} />}
+      {webScan && <WebScanDialog apps={apps} selectedId={appId} canRepeat={serverMode} onCancel={() => setWebScan(false)} onStart={startWebScan} />}
     </div>
   );
 }

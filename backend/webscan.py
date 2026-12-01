@@ -1,0 +1,606 @@
+"""Browser applications: the project's code (HTML, CSS, JavaScript, TypeScript, React, Next.js) and the running website.
+
+Two documents are scanned:
+  * "web-source": the text files of a project, made by read_project from a .zip or a folder. Typed secrets are removed when the
+    document is made, so they are never stored; the line each one was on is kept so that it can still be reported. Nothing is
+    installed, built or run.
+  * "web-site": just the address to check, the environment and the person's confirmation that they may test it. Every scan visits
+    the site again with a few read-only requests (see webfetch). It does not log in, submit forms, follow links around the site,
+    or send attack input. What it reads is judged immediately and the page contents and cookie values are not stored.
+
+The checks are patterns and settings checks. They do not trace data through the program, they do not check libraries for known
+vulnerabilities, and having no findings does not show that an application is secure. Results use the same shape as the other
+scanners, so triage, the release gate, schedules and reports work unchanged.
+"""
+import io
+import pathlib
+import re
+import zipfile
+from datetime import datetime, timezone
+from urllib.parse import urljoin, urlsplit
+
+import scanner
+import webfetch
+from modeldriven import (JS_EVAL, JS_HTML, JS_POSTMESSAGE, JS_STORAGE, _lines, _listed, _secret_values, _strip_comments)
+from rpascan import _finish, _http_hits
+
+CODE_FORMAT, SITE_FORMAT = "web-source", "web-site"
+ENVIRONMENTS = ("Development", "Test", "Production")
+PHASES = ("Before release", "After release", "Routine check")
+HIDDEN = "***redacted***"
+
+TEXT_FILES = re.compile(r"(?i)(\.(js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|less|vue|svelte)|(^|/)\.env(\.[\w.\-]+)?|(^|/)(next|vite)\.config\.\w+|(^|/)(package|vercel|netlify)\.json|(^|/)netlify\.toml)$")
+SKIP_DIRS = {"node_modules", ".next", ".git", "dist", "build", "out", "coverage", "vendor", ".vercel", ".cache", ".turbo", "__macosx"}
+TEST_FILE = re.compile(r"(?i)(^|/)(__tests__|__mocks__|tests?|e2e|cypress)/|\.(test|spec|stories)\.\w+$")
+BUILD_DIR = re.compile(r"(?i)^(dist|build)[-_]")          # such as dist-site or build_prod
+# Words joined by dashes, such as autocomplete="current-password" or a class name, are labels rather than credentials.
+LABEL = re.compile(r"^[a-z]+(-[a-z]+)+$")
+MAX_FILES = 1500
+MAX_FILE_BYTES = 600 * 1024
+MAX_TOTAL_BYTES = 6 * 1024 * 1024
+MAX_ENTRIES = 40000
+MAX_ZIP_BYTES = 300 * 1024 * 1024
+NOTHING_READ = "No web application source was found, so nothing was scanned. This does not mean it is safe. Zip the project's source folder (build output and node_modules are skipped)."
+
+# ---- code rules ---------------------------------------------------------------------------------------------------------
+REACT_HTML = re.compile(r"dangerouslySetInnerHTML\s*[=:]\s*\{")
+SANITISED = re.compile(r"(?i)sanitize|sanitise|DOMPurify")
+JS_URL = re.compile(r"""(?i)\b(?:href|src|action|formAction)\s*=\s*\{?\s*["'`]\s*javascript:(?!\s*(?:void\s*\(\s*0\s*\))?\s*;?\s*["'`])""")
+TLS_OFF = re.compile(r"""\brejectUnauthorized\s*:\s*false\b|NODE_TLS_REJECT_UNAUTHORIZED["'\]]?\s*[:=]\s*["']?0\b""")
+CORS_ANY = re.compile(r"""(?i)access-control-allow-origin["'`]?\s*[,:]\s*(?:value\s*:\s*)?["'`]\*["'`]|key\s*:\s*["']Access-Control-Allow-Origin["']\s*,\s*value\s*:\s*["']\*["']|\bcors\s*\(\s*\)""")
+PUBLIC_VAR = re.compile(r"\b((?:NEXT_PUBLIC|VITE|REACT_APP|NUXT_PUBLIC|PUBLIC)_[A-Z0-9_]+)")
+PUBLIC_SECRET = re.compile(r"SECRET|PASSWORD|PASSWD|PRIVATE_KEY|SERVICE_ROLE|ACCESS_TOKEN|REFRESH_TOKEN|ADMIN")
+PUBLIC_MAYBE = re.compile(r"API_?KEY|_TOKEN|_KEY$")
+PUBLIC_BY_DESIGN = re.compile(r"PUBLISHABLE|ANON|SITE_KEY|SITEKEY|PUBLIC_KEY|MAPS|MEASUREMENT|ANALYTICS|FIREBASE|RECAPTCHA")
+ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
+ENV_SECRET_NAME = re.compile(r"(?i)secret|password|passwd|pwd|api_?key|token|private_?key|credential|connection_?string|database_url")
+URL_PASSWORD = re.compile(r"\b[a-z][a-z0-9+.\-]*://[^\s/:@\"'`]+:([^\s/@\"'`]{3,})@")
+ROUTE_FILE = re.compile(r"(?i)(^|/)(pages/api/.+\.(js|ts)x?|app/(.*/)?route\.(js|ts))$")
+WRITES = re.compile(r"export\s+(?:async\s+)?(?:function|const)\s+(?:POST|PUT|PATCH|DELETE)\b|req(?:uest)?\.method\s*[!=]==?\s*[\"'](?:POST|PUT|PATCH|DELETE)")
+USE_SERVER = re.compile(r"""^\s*["']use server["']""", re.M)
+AUTH_WORDS = re.compile(r"(?i)\bauth\w*\s*\(|getServerSession|getSession|getToken|currentUser|requireUser|requireAuth|verifyToken|jwt\.verify|jwtVerify|withAuth|isAuthenticated|authorization|getUser\s*\(|clerk|verifySignature|webhooks\.constructEvent|timingSafeEqual")
+NEXT_SETTINGS = (
+    (re.compile(r"productionBrowserSourceMaps\s*:\s*true"), "Low", "publishes source maps, so anyone can read the original code"),
+    (re.compile(r"dangerouslyAllowSVG\s*:\s*true"), "Medium", "lets the image service serve SVG files, which can carry scripts"),
+    (re.compile(r"""hostname\s*:\s*["']\*\*["']"""), "Medium", "lets the image service load pictures from any website"),
+    (re.compile(r"ignoreBuildErrors\s*:\s*true"), "Low", "builds even when type checking fails"),
+)
+SCRIPT_TAG = re.compile(r"<script\b[^>]*>", re.I | re.S)
+ATTR = re.compile(r"""\b([a-zA-Z\-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.S)
+URL_IN_TEXT = re.compile(r"""\bhttp://[^\s"'<>\]\)]+""", re.I)
+# Addresses that only name a format or a licence; they are never fetched.
+NAME_ONLY_HOSTS = ("w3.org", "schemas.microsoft.com", "schemas.xmlsoap.org", "schemas.openxmlformats.org", "json-schema.org", "purl.org",
+                   "apache.org", "example.com", "example.org", "reactjs.org", "xmlns.com", "ns.adobe.com", "sitemaps.org", "ogp.me")
+
+# ---- site rules ---------------------------------------------------------------------------------------------------------
+SESSION_COOKIE = re.compile(r"(?i)sess|auth|token|jwt|sid\b|login|remember")
+DEV_SERVER = re.compile(r"/_next/webpack-hmr|/@vite/client|/@react-refresh|react-refresh/runtime|webpack-dev-server|sockjs-node")
+SOURCE_MAP = re.compile(r"//[#@]\s*sourceMappingURL=([^\s'\"]+)\s*$", re.M)
+PASSWORD_FORM = re.compile(r"<form\b([^>]*)>(.*?)</form>", re.I | re.S)
+INSECURE_LOAD = re.compile(r"""<(?:script|iframe|img|link|audio|video|source|embed|object)\b[^>]*?\b(?:src|href|data)\s*=\s*["'](http://[^"']+)["']""", re.I)
+MAX_SCRIPTS = 10
+
+
+def _hosts(text: str) -> list[str]:
+    return sorted({h for h in _http_hits(text) if not any(h == x or h.endswith("." + x) for x in NAME_ONLY_HOSTS) and "." in h})
+
+
+def _tag_attrs(tag: str) -> dict:
+    return {m.group(1).lower(): next((g for g in m.groups()[1:] if g is not None), "") for m in ATTR.finditer(tag)}
+
+
+def kind_of(content) -> str | None:
+    f = content.get("format") if isinstance(content, dict) else None
+    return f if f in (CODE_FORMAT, SITE_FORMAT) else None
+
+
+# ---- reading a project ----------------------------------------------------------------------------------------------------
+def _find_secrets(path: str, text: str) -> list[str]:
+    """The literal credentials in one file."""
+    found = [s for _, s in _secret_values(text)] + [m.group(1) for m in URL_PASSWORD.finditer(text) if not re.search(r"[$<{]|^\*+$", m.group(1))]
+    found = [s for s in found if not LABEL.match(s)]
+    base = path.rsplit("/", 1)[-1].lower()
+    if base.startswith(".env"):
+        for line in text.split("\n"):
+            m = ENV_LINE.match(line)
+            if not m or line.lstrip().startswith("#"):
+                continue
+            name, value = m.group(1), m.group(2).strip().strip("\"'")
+            if ENV_SECRET_NAME.search(name) and len(value) >= 6 and not re.search(r"\$\{|<|^(changeme|your[-_ ]|x{3,}|\*+|example|placeholder|todo)", value, re.I) \
+                    and not (PUBLIC_VAR.match(name) and PUBLIC_BY_DESIGN.search(name)) and not (name.endswith(("_URL", "_URI")) and "@" not in value):
+                found.append(value)
+    return found
+
+
+def _hide(text: str, secrets: list[str]) -> tuple[str, list[int]]:
+    lines: set[int] = set()
+    for s in sorted(set(secrets), key=len, reverse=True):
+        start = text.find(s)
+        while start >= 0:
+            lines.add(text.count("\n", 0, start) + 1)
+            text = text[:start] + HIDDEN + text[start + len(s):]
+            start = text.find(s, start + len(HIDDEN))
+    return text, sorted(lines)
+
+
+def _skipped(folder: str) -> bool:
+    return folder.lower() in SKIP_DIRS or bool(BUILD_DIR.match(folder))
+
+
+def _build(name: str, entries) -> dict:
+    """entries: [(path, size, read)] -> {"flows", "skipped", "warning"?} in the shape of a solution .zip read."""
+    files, unread, skipped_dirs, total = [], [], set(), 0
+    for path, size, read in sorted(entries, key=lambda e: e[0]):
+        parts = path.split("/")
+        left_out = next((p for p in parts[:-1] if _skipped(p)), None)
+        if left_out:
+            skipped_dirs.add(left_out)
+            continue
+        if not TEXT_FILES.search(path):
+            continue
+        if size > MAX_FILE_BYTES:
+            unread.append({"path": path, "reason": "file is larger than the limit"})
+            continue
+        try:
+            text = read().decode("utf-8-sig").replace("\r\n", "\n")
+        except (UnicodeDecodeError, OSError, RuntimeError, zipfile.BadZipFile):
+            unread.append({"path": path, "reason": "not readable as text"})
+            continue
+        total += size
+        if len(files) >= MAX_FILES or total > MAX_TOTAL_BYTES:
+            raise ValueError(f"The project has too much source to scan in one go (limit {MAX_FILES} files, {MAX_TOTAL_BYTES // (1024 * 1024)} MB). "
+                             "Nothing was scanned. Zip one application or folder at a time.")
+        clean, secret_lines = _hide(text, _find_secrets(path, text))
+        files.append({"path": path, "text": clean, **({"secretLines": secret_lines} if secret_lines else {})})
+    notes = [{"file": u["path"], "reason": u["reason"]} for u in unread]
+    notes += [{"file": f"{d}/", "reason": "libraries or build output, not scanned"} for d in sorted(skipped_dirs)]
+    code = [f for f in files if not f["path"].lower().endswith(".json")]
+    if not code:
+        return {"flows": [], "skipped": notes, "warning": NOTHING_READ}
+    safe = re.sub(r"[^\w .()\-]+", "_", name).strip(" .")[:80] or "web app"
+    doc = {"format": CODE_FORMAT, "name": safe, "files": files, "unread": unread, "skippedFolders": sorted(skipped_dirs)}
+    return {"flows": [{"filename": f"{safe} - web code.json", "content": doc}], "skipped": notes}
+
+
+def read_project_zip(filename: str, data: bytes) -> dict:
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        raise ValueError("This is not a valid .zip file.")
+    infos = [i for i in zf.infolist() if not i.is_dir()]
+    if len(infos) > MAX_ENTRIES or sum(i.file_size for i in infos) > MAX_ZIP_BYTES:
+        raise ValueError("The archive is too large. Leave node_modules and build output out of the .zip.")
+    return _build(re.sub(r"(?i)\.zip$", "", filename),
+                  [(i.filename.replace("\\", "/"), i.file_size, lambda i=i: zf.read(i)) for i in infos])
+
+
+def read_project_folder(folder: pathlib.Path) -> dict:
+    entries = []
+    for p in folder.rglob("*"):
+        rel = p.relative_to(folder)
+        if any(_skipped(part) for part in rel.parts[:-1]):
+            if len(rel.parts) == 2:                              # remember the folder name without listing its thousands of files
+                entries.append((rel.as_posix(), 0, lambda: b""))
+            continue
+        if p.is_file() and not p.is_symlink():
+            entries.append((rel.as_posix(), p.stat().st_size, p.read_bytes))
+        if len(entries) > MAX_ENTRIES:
+            raise ValueError("The folder has too many files.")
+    return _build(folder.resolve().name, entries)
+
+
+# ---- scanning code ----------------------------------------------------------------------------------------------------------
+def _add_to(findings: list):
+    def add(sev, rule, title, detail, where, jpath):
+        findings.append({"severity": sev, "ruleId": rule, "title": title, "detail": detail, "location": where,
+                         "jsonPath": [str(p) for p in jpath], "fix": scanner.FIXES.get(rule, []),
+                         "alternative": scanner.ALTERNATIVES.get(rule), "example": scanner.EXAMPLES.get(rule)})
+    return add
+
+
+def _step(sid: str, name: str, typ: str, shown: dict) -> dict:
+    return {"id": sid, "kind": "action", "name": name, "type": typ, "path": name, "depth": 0, "connector": None, "connection": None, "json": shown}
+
+
+def _scan_file(path: str, f: dict, add, sid: str, jp: list) -> None:
+    low = path.lower()
+    base = low.rsplit("/", 1)[-1]
+    text = f.get("text") or ""
+    label = f"'{path}'"
+    if f.get("secretLines"):
+        nums = f["secretLines"]
+        add("High", "WEB-SEC-001", "Hard-coded secret in application code",
+            f"{label} holds a literal credential (line{'s' if len(nums) > 1 else ''} {', '.join(map(str, nums[:5]))}). The value was removed before the file was saved.", sid, jp)
+    if TEST_FILE.search(path) or re.search(r"\.min\.(js|css)$", low) or base == "package.json":
+        return                          # tests and bundled library code are checked for secrets only
+    if low.endswith((".html", ".htm", ".vue", ".svelte")):
+        code = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+    elif base.startswith(".env") or base.endswith(".toml"):
+        code = "\n".join("" if ln.lstrip().startswith("#") else ln for ln in text.split("\n"))
+    else:
+        code = _strip_comments(text)
+
+    for name in sorted({m.group(1) for m in PUBLIC_VAR.finditer(code)}):
+        if PUBLIC_BY_DESIGN.search(name):
+            continue
+        sev = "High" if PUBLIC_SECRET.search(name) else "Medium" if PUBLIC_MAYBE.search(name) else None
+        if sev:
+            add(sev, "WEB-ENV-001", "Secret-looking value exposed to the browser",
+                f"{label} uses {name}. Values with this prefix are built into the code every visitor downloads. Judged by the name only.", sid, [*jp, name])
+    hosts = _hosts(code)
+    if hosts:
+        add("Medium", "WEB-NET-001", "Unencrypted HTTP address", f"{label} uses http:// for: {_listed(hosts)}.", sid, jp)
+    if base.startswith(".env"):
+        return
+
+    checks = [(TLS_OFF, "WEB-NET-002", "High", "TLS certificate checking disabled", "turns off certificate checking")]
+    if not low.endswith((".css", ".scss", ".less", ".json", ".toml")):
+        checks += [(JS_EVAL, "WEB-JS-001", "Medium", "Code built from text", "runs text as code"),
+                   (JS_HTML, "WEB-JS-002", "Medium", "Unescaped HTML inserted into the page", "inserts values as HTML, which allows cross-site scripting if they come from users or data"),
+                   (JS_STORAGE, "WEB-JS-003", "Medium", "Secret kept in browser storage", "saves a token, password or key in browser storage"),
+                   (JS_POSTMESSAGE, "WEB-JS-004", "Medium", "Message sent to any website", "posts a browser message to any origin ('*')"),
+                   (JS_URL, "WEB-REACT-002", "Medium", "Link that runs script", "uses a javascript: address")]
+    checks.append((CORS_ANY, "WEB-CORS-001", "Medium", "Any website allowed to call the server", "allows requests from every origin"))
+    for rx, rule, sev, title, why in checks:
+        hits = [m.start() for m in rx.finditer(code)]
+        if hits:
+            add(sev, rule, title, f"{label} {why} ({_lines(code, hits)}).", sid, jp)
+
+    raw = [m.start() for m in REACT_HTML.finditer(code) if not SANITISED.search(code[m.start():m.start() + 200])]
+    if raw:
+        add("Medium", "WEB-REACT-001", "React renders raw HTML",
+            f"{label} uses dangerouslySetInnerHTML with no sanitiser visible beside it ({_lines(code, raw)}).", sid, jp)
+    server = USE_SERVER.search(code)
+    if (ROUTE_FILE.search(path) and WRITES.search(code) or server) and not AUTH_WORDS.search(code):
+        add("Medium", "WEB-NEXT-001", "Server code that may not check who is calling",
+            f"{label} is {'a server action' if server else 'an API route that changes data'} with no sign-in or permission check visible in the file. "
+            "The check may be elsewhere, such as in middleware; confirm it.", sid, jp)
+    if re.match(r"next\.config\.", base):
+        for rx, sev, why in NEXT_SETTINGS:
+            hits = [m.start() for m in rx.finditer(code)]
+            if hits:
+                add(sev, "WEB-NEXT-002", "Next.js setting weakens protection", f"{label} {why} ({_lines(code, hits)}).", sid, [*jp, why])
+    if low.endswith((".html", ".htm")):
+        outside = []
+        for tag in SCRIPT_TAG.findall(code):
+            a = _tag_attrs(tag)
+            if a.get("src", "").lower().startswith(("http://", "https://", "//")) and "integrity" not in a:
+                outside.append(urlsplit(a["src"]).netloc or a["src"][:60])
+        if outside:
+            add("Low", "WEB-HTML-001", "Outside script without an integrity check",
+                f"{label} loads scripts from {_listed(sorted(set(outside)))} without an integrity value.", sid, jp)
+
+
+def _scan_code(filename: str, content: dict, add) -> tuple[str, str, str, list, dict]:
+    files = [f for f in content.get("files") or [] if isinstance(f, dict) and isinstance(f.get("text"), str)]
+    if not files:
+        raise ValueError("This web code document holds no files.")
+    name = f"{content.get('name') or filename} (web code)"
+    steps = [_step("flow:config", name, "Metadata", {"files": len(files)})]
+    names = {str(f.get("path", "")).rsplit("/", 1)[-1].lower() for f in files}
+    for i, f in enumerate(files):
+        path = str(f.get("path", f"file {i + 1}"))
+        sid = f"file:{path}"
+        lines = f["text"].split("\n")
+        steps.append(_step(sid, path, "Source file", {"path": path, "lines": [ln[:400] for ln in lines[:300]],
+                                                      **({"note": f"first 300 of {len(lines)} lines shown"} if len(lines) > 300 else {})}))
+        _scan_file(path, f, add, sid, ["files", path])
+    unread = [u for u in content.get("unread") or [] if isinstance(u, dict)]
+    if unread:
+        add("Medium", "WEB-COV-001", "Part of the application was not scanned",
+            f"{len(unread)} file(s) were not read: {_listed([str(u.get('path')) for u in unread])}.", "flow", ["unread"])
+    framework = "Next.js" if any(n.startswith("next.config.") for n in names) else None
+    for f in files:
+        if str(f.get("path", "")).lower().endswith("package.json"):
+            if re.search(r'"next"\s*:', f["text"]):
+                framework = "Next.js"
+            elif re.search(r'"react"\s*:', f["text"]) and not framework:
+                framework = "React"
+    md = {"Files scanned": len(files), "Files not read": len(unread) or None, "Framework seen": framework,
+          "Folders left out": ", ".join(content.get("skippedFolders") or []) or None, "Library vulnerabilities": "Not checked"}
+    return name, "Web application", "Source code", steps, md
+
+
+# ---- checking a running site ------------------------------------------------------------------------------------------------
+def check_target(content: dict) -> tuple[str, str, str]:
+    """(address, environment, phase) of a web-site document, or ValueError."""
+    url = str(content.get("url") or "")
+    webfetch.parse(url)
+    env, phase = content.get("environment") or "Production", content.get("phase") or "Routine check"
+    if env not in ENVIRONMENTS or phase not in PHASES:
+        raise ValueError(f"The environment must be one of {', '.join(ENVIRONMENTS)} and the timing one of {', '.join(PHASES)}.")
+    if content.get("authorized") is not True:
+        raise ValueError("Confirm that you own this site or have permission to test it before it can be scanned.")
+    return url, env, phase
+
+
+def _cookie(raw: str) -> tuple[str, set[str]]:
+    first, *rest = raw.split(";")
+    return first.split("=", 1)[0].strip(), {p.split("=", 1)[0].strip().lower() for p in rest}
+
+
+def _scan_site(content: dict, add) -> tuple[str, str, str, list, dict]:
+    url, env, phase = check_target(content)
+    dev = env == "Development"
+    session = webfetch.Session()
+    page, visited, offsite = session.follow(url)
+    final = page["url"]
+    address = webfetch.shown(final)
+    host = urlsplit(final).netloc
+    secure = final.lower().startswith("https://")
+    name = f"{urlsplit(url).netloc} ({env} site)"
+    config = {"address": webfetch.shown(url), "environment": env, "timing": phase}
+    steps = [_step("flow:config", name, "Metadata", config)]
+    headers = {k: webfetch.header(page, k) for k in (
+        "content-type", "strict-transport-security", "content-security-policy", "content-security-policy-report-only", "x-frame-options",
+        "x-content-type-options", "referrer-policy", "permissions-policy", "server", "x-powered-by", "access-control-allow-origin")}
+    steps.append(_step("site:page", "Main page", "Page", {"address": address, "status": page["status"], "redirects": len(visited) - 1,
+                                                         "securityHeaders": {k: v[:300] for k, v in headers.items() if v},
+                                                         **({"redirectsOffSite": offsite} if offsite else {})}))
+    gaps: list[str] = []
+    if page["status"] >= 400:
+        raise ValueError(f"The site answered with error {page['status']}, so it could not be checked.")
+    if offsite:
+        raise ValueError(f"The address redirects to a different site ({offsite}). Scan that address if you may test it.")
+
+    def at(sev, rule, title, detail, sid="site:page", key=""):
+        add(sev, rule, title, detail, sid, ["site", key or rule])
+
+    # transport
+    if not secure:
+        at("Low" if dev and page["private"] else "High", "WEB-SITE-001", "Site is served without encryption", f"{address} is served over http://.")
+    elif urlsplit(final).port in (None, 443):
+        try:
+            plain = session.get(f"http://{urlsplit(final).hostname}/")
+            location = webfetch.header(plain, "location")
+            if not (plain["status"] in (301, 302, 303, 307, 308) and location.lower().startswith("https://")) and plain["status"] < 400:
+                at("Medium", "WEB-SITE-002", "HTTP is not redirected to HTTPS", f"http://{urlsplit(final).hostname}/ answers without sending visitors to https://.")
+        except webfetch.FetchError:
+            pass                                       # nothing is listening on port 80, which is fine
+    if session.certificate_problem:
+        at("High", "WEB-SITE-003", "TLS certificate is not trusted", f"The certificate for {host} failed checking: {session.certificate_problem}.")
+    elif session.certificate and session.certificate.get("notAfter"):
+        import ssl
+        days = int((ssl.cert_time_to_seconds(session.certificate["notAfter"]) - datetime.now(timezone.utc).timestamp()) // 86400)
+        config["certificateDaysLeft"] = days
+        if days < 21:          # automatic renewal usually happens around 30 days before the end
+            at("Medium", "WEB-SITE-004", "TLS certificate expires soon", f"The certificate for {host} expires in {days} day(s).")
+
+    # security headers
+    if secure and not headers["strict-transport-security"]:
+        at("Low" if dev else "Medium", "WEB-SITE-005", "HSTS is not set", "The Strict-Transport-Security header is missing.")
+    csp = headers["content-security-policy"]
+    if not csp:
+        at("Medium", "WEB-SITE-006", "No Content Security Policy",
+           "The Content-Security-Policy header is missing" + (" (a report-only policy does not block anything)." if headers["content-security-policy-report-only"] else "."))
+    else:
+        directives = {p.split()[0].lower(): p.split()[1:] for p in csp.split(";") if p.split()}
+        script = directives.get("script-src", directives.get("default-src"))
+        weak = [] if script is None else [x for x in ("'unsafe-inline'", "'unsafe-eval'", "*") if x in script]
+        if "'unsafe-inline'" in weak and any(s.startswith(("'nonce-", "'sha")) for s in script):
+            weak.remove("'unsafe-inline'")
+        if script is None or weak:
+            at("Low", "WEB-SITE-007", "Content Security Policy allows risky scripts",
+               "The policy does not restrict scripts." if script is None else f"The script rule includes {', '.join(weak)}.")
+    if not headers["x-frame-options"] and "frame-ancestors" not in csp:
+        at("Medium", "WEB-SITE-008", "Other sites can put this page in a frame", "Neither frame-ancestors nor X-Frame-Options is set.")
+    if "nosniff" not in headers["x-content-type-options"].lower():
+        at("Low", "WEB-SITE-009", "Content type sniffing is not blocked", "X-Content-Type-Options: nosniff is missing.")
+    if not headers["referrer-policy"]:
+        at("Low", "WEB-SITE-010", "No referrer policy", "The Referrer-Policy header is missing.")
+    versioned = [f"{k}: {headers[k]}"[:100] for k in ("server", "x-powered-by") if headers[k] and (k == "x-powered-by" or re.search(r"\d", headers[k]))]
+    if versioned:
+        at("Low", "WEB-SITE-011", "Server software is disclosed", "; ".join(versioned) + ".")
+
+    # cookies: names and settings only, never values
+    cookies = [_cookie(v) for k, v in page["headers"] if k == "set-cookie"]
+    for cname, flags in cookies:
+        sensitive = bool(SESSION_COOKIE.search(cname))
+        missing = [label for flag, label in (("secure", "Secure"), ("httponly", "HttpOnly"), ("samesite", "SameSite"))
+                   if flag not in flags and not (flag == "secure" and not secure) and not (flag == "httponly" and not sensitive)]
+        if missing:
+            at("Medium" if sensitive else "Low", "WEB-SITE-012", "Cookie is missing protection settings",
+               f"Cookie '{cname}' is missing: {', '.join(missing)}.", "site:cookies", cname)
+    if cookies:
+        steps.append(_step("site:cookies", "Cookies", "Cookies", {"cookies": [{"name": n, "settings": sorted(f)} for n, f in cookies]}))
+
+    # cross-origin access: a harmless request that says it comes from another website
+    probe = "https://falconscan-origin-check.invalid"
+    try:
+        r = session.get(final, {"Origin": probe})
+        allow, creds = webfetch.header(r, "access-control-allow-origin"), webfetch.header(r, "access-control-allow-credentials").lower()
+        if allow == probe and creds == "true":
+            at("High", "WEB-SITE-013", "Any website can read signed-in responses", "The server accepts any origin and also allows credentials.")
+        elif allow in (probe, "*"):
+            at("Low", "WEB-SITE-013", "Any website can read responses", "The server allows requests from any origin. Confirm the content is meant to be public.")
+    except webfetch.FetchError as e:
+        gaps.append(f"cross-origin check ({e})")
+
+    # the page and its own scripts
+    html = page["body"]
+    if secure:
+        insecure = sorted({urlsplit(u).netloc for u in INSECURE_LOAD.findall(html)} - {""})
+        insecure = [h for h in insecure if not any(h == x or h.endswith("." + x) for x in NAME_ONLY_HOSTS)]
+        if insecure:
+            at("Medium", "WEB-SITE-014", "Page loads content without encryption", f"The page loads content over http:// from: {_listed(insecure)}.")
+    for attrs, inner in PASSWORD_FORM.findall(html):
+        if re.search(r"""type\s*=\s*["']?password""", inner, re.I):
+            a = _tag_attrs(f"<form{attrs}>")
+            action = urljoin(final, a.get("action") or "")
+            if action.lower().startswith("http://") or a.get("method", "get").lower() == "get" and a.get("method"):
+                at("High", "WEB-SITE-015", "Password form sends data unsafely",
+                   "A form with a password field " + ("posts to an http:// address." if action.lower().startswith("http://") else "sends it in the address (GET)."))
+    own, outside = [], []
+    for tag in SCRIPT_TAG.findall(html):
+        a = _tag_attrs(tag)
+        if not a.get("src"):
+            continue
+        full = urljoin(final, a["src"])
+        if webfetch.same_site(final, full):
+            own.append(full)
+        elif "integrity" not in a:
+            outside.append(urlsplit(full).netloc)
+    if outside:
+        at("Low", "WEB-HTML-001", "Outside script without an integrity check",
+           f"The page loads scripts from {_listed(sorted(set(filter(None, outside))))} without an integrity value.")
+    if not dev and DEV_SERVER.search(html):
+        at("Medium", "WEB-SITE-016", "Development build is being served", f"The page uses development server tools in the {env} environment.")
+
+    def secrets_in(text: str) -> bool:
+        return bool(_find_secrets("page.js", text))
+
+    if secrets_in(html):
+        at("High", "WEB-SITE-017", "Secret sent to the browser", "The main page contains what looks like a literal credential. The value is not stored.")
+    own = list(dict.fromkeys(own))
+    if len(own) > MAX_SCRIPTS:
+        gaps.append(f"{len(own) - MAX_SCRIPTS} of {len(own)} scripts")
+    for n, src in enumerate(own[:MAX_SCRIPTS]):
+        sid, path = f"site:script:{n}", urlsplit(src).path
+        try:
+            js = session.get(src)
+        except webfetch.FetchError as e:
+            gaps.append(f"script {path} ({e})")
+            continue
+        if js["status"] != 200:
+            continue
+        steps.append(_step(sid, path[-90:], "Script", {"path": path, "bytes": len(js["body"]), **({"note": "only the first part was read"} if js["truncated"] else {})}))
+        if js["truncated"]:
+            gaps.append(f"part of {path}")
+        if secrets_in(js["body"]):
+            at("High", "WEB-SITE-017", "Secret sent to the browser", f"The script {path} contains what looks like a literal credential. The value is not stored.", sid, path)
+        found = SOURCE_MAP.search(js["body"][-2000:])
+        reference = found.group(1) if found else webfetch.header(js, "sourcemap")
+        if reference and not reference.startswith("data:"):
+            target = urljoin(src, reference)
+            if webfetch.same_site(src, target):
+                try:
+                    m = session.get(target)
+                    if m["status"] == 200 and re.search(r'"sources"\s*:', m["body"]) and re.search(r'"mappings"|"version"', m["body"]):
+                        at("Low" if dev else "Medium", "WEB-SITE-018", "Source maps are public", f"The source map for {path} can be downloaded, showing the original code.", sid, path)
+                except webfetch.FetchError:
+                    pass
+
+    # two files that should never be public. Only their shape is checked; nothing from them is kept.
+    for path, looks, what in (("/.env", lambda b: bool(re.search(r"(?m)^\s*(export\s+)?[A-Z][A-Z0-9_]{2,}\s*=", b)) and "<" not in b[:200], "environment file with settings and possibly secrets"),
+                              ("/.git/HEAD", lambda b: b.startswith("ref: refs/"), "Git folder, which can expose the source code and its history")):
+        try:
+            r = session.get(urljoin(final, path))
+            if r["status"] == 200 and "text/html" not in webfetch.header(r, "content-type") and looks(r["body"]):
+                at("High", "WEB-SITE-019", "Private file is public", f"{path} can be downloaded: it is an {what}.", key=path)
+        except webfetch.FetchError as e:
+            gaps.append(f"{path} ({e})")
+
+    if gaps:
+        add("Medium", "WEB-COV-001", "Part of the application was not scanned", f"Not checked: {_listed(gaps)}.", "flow", ["gaps"])
+    md = {"Address": webfetch.shown(url), "Environment": env, "Scan timing": phase,
+          "Checked at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "Requests made": session.count,
+          "How it was checked": "Read-only: no sign-in, no forms, no attack input"}
+    return name, "Web application", f"Live site ({env})", steps, md
+
+
+def scan_web(filename: str, content: dict, policy: dict | None = None) -> dict:
+    kind = kind_of(content)
+    if kind is None:
+        raise ValueError("Not a web application document.")
+    base = filename.rsplit(".", 1)[0]
+    findings: list[dict] = []
+    add = _add_to(findings)
+    if kind == CODE_FORMAT:
+        name, platform, typ, steps, md = _scan_code(base, content, add)
+    else:
+        name, platform, typ, steps, md = _scan_site(content, add)
+    steps[0]["kind"] = "flow"
+    # Every finding needs a step to show beside; any without one is shown with the whole document.
+    ids = {s["id"] for s in steps}
+    for f in findings:
+        if f["location"] != "flow" and f["location"] not in ids:
+            f["location"] = "flow"
+    return _finish(base, name, platform, typ, steps, md, findings, policy)
+
+
+# ---- guidance ---------------------------------------------------------------------------------------------------------------
+_HEADERS_FIX = ["Add the header on the web server, CDN or framework (in Next.js: headers() in next.config; in Vite hosting: the host's header settings)."]
+FIXES = {
+    "WEB-SEC-001": ["Remove the value from the code and read it on the server from a secret store or a server-only environment variable.",
+                    "Treat the value as exposed: change it, and remove it from version control history and old builds."],
+    "WEB-ENV-001": ["Rename the variable without the public prefix and use it only in server code.",
+                    "If the browser really needs a key, use one made for public use, restricted by site address and permissions.",
+                    "If a secret has already been built and published, change it."],
+    "WEB-NET-001": ["Change the address to https:// and confirm the service supports it."],
+    "WEB-NET-002": ["Remove the setting. Fix the certificate, or add your own certificate authority, instead of turning checking off."],
+    "WEB-JS-001": ["Replace eval, new Function and string timers with ordinary functions; use JSON.parse for data."],
+    "WEB-JS-002": ["Use textContent or the framework's normal rendering for anything from users or data.",
+                   "If HTML is required, clean it with a maintained sanitiser such as DOMPurify first."],
+    "WEB-JS-003": ["Keep sign-in tokens in Secure, HttpOnly, SameSite cookies set by the server, not in browser storage."],
+    "WEB-JS-004": ["Name the exact origin that should receive the message, and check event.origin where messages are received."],
+    "WEB-REACT-001": ["Render the content as text or components.", "If HTML is required, sanitise it with a maintained library directly where it is rendered."],
+    "WEB-REACT-002": ["Use an event handler for actions, and allow only http, https and mailto in links built from data."],
+    "WEB-NEXT-001": ["Check the signed-in user and their permission inside the route or action, or confirm that middleware covers it.",
+                     "For webhooks, verify the sender's signature."],
+    "WEB-NEXT-002": ["Remove the setting, or narrow it to exactly what is needed (for images, list the hosts you trust)."],
+    "WEB-CORS-001": ["List the exact websites that may call the server, and never combine a wildcard with credentials."],
+    "WEB-HTML-001": ["Host the script yourself, or add integrity and crossorigin attributes for a fixed version."],
+    "WEB-COV-001": ["Check the listed parts another way, or reduce their size and scan again. Do not treat them as passed."],
+    "WEB-SITE-001": ["Serve the site only over HTTPS with a valid certificate."],
+    "WEB-SITE-002": ["Redirect every http:// request to https://."],
+    "WEB-SITE-003": ["Install a certificate from a trusted authority that matches the site's name, with its full chain."],
+    "WEB-SITE-004": ["Renew the certificate and set up automatic renewal."],
+    "WEB-SITE-005": ["Send Strict-Transport-Security, for example max-age=31536000, once every part of the site works over HTTPS."] + _HEADERS_FIX,
+    "WEB-SITE-006": ["Add a Content Security Policy. Try it in report-only mode first, then enforce it."] + _HEADERS_FIX,
+    "WEB-SITE-007": ["Replace 'unsafe-inline' and 'unsafe-eval' with nonces or hashes, and list the script sources instead of *."],
+    "WEB-SITE-008": ["Set frame-ancestors 'none' (or your own sites) in the Content Security Policy."] + _HEADERS_FIX,
+    "WEB-SITE-009": ["Send X-Content-Type-Options: nosniff."] + _HEADERS_FIX,
+    "WEB-SITE-010": ["Send Referrer-Policy: strict-origin-when-cross-origin or stricter."] + _HEADERS_FIX,
+    "WEB-SITE-011": ["Remove the version from the Server header and turn off X-Powered-By (in Next.js: poweredByHeader: false)."],
+    "WEB-SITE-012": ["Set Secure, HttpOnly and SameSite on sign-in cookies."],
+    "WEB-SITE-013": ["Allow only the exact origins you trust. Never echo the caller's origin together with credentials."],
+    "WEB-SITE-014": ["Load every script, style, frame and image over https://."],
+    "WEB-SITE-015": ["Send the form with POST to an https:// address."],
+    "WEB-SITE-016": ["Deploy a production build and make sure the development server is not used."],
+    "WEB-SITE-017": ["Remove the secret from anything sent to the browser and do the call on the server.", "Change the exposed value."],
+    "WEB-SITE-018": ["Turn off public source maps in the production build, or upload them only to your error monitoring service."],
+    "WEB-SITE-019": ["Block access to the file or folder now and remove it from the published site.", "Change any secret it held."],
+}
+scanner.FIXES.update(FIXES)
+scanner.EXAMPLES.update({
+    "WEB-REACT-001": {"before": "<div dangerouslySetInnerHTML={{ __html: comment }} />", "after": "<div>{comment}</div>"},
+    "WEB-ENV-001": {"before": "NEXT_PUBLIC_API_SECRET=...", "after": "API_SECRET=...   # read only in server code"},
+    "WEB-JS-002": {"before": "element.innerHTML = userText;", "after": "element.textContent = userText;"},
+})
+_ALT = {
+    "WEB-SEC-001": ("Let the server make the call", "Add a server route that holds the credential, checks the user and calls the service."),
+    "WEB-ENV-001": ("Proxy the request", "Call your own server route, which adds the secret before calling the outside service."),
+    "WEB-NET-001": ("Use a private connection", "Reach the service through a gateway or private endpoint that provides TLS."),
+    "WEB-NET-002": ("Trust your own certificate authority", "Supply the authority's certificate to the client, for example with NODE_EXTRA_CA_CERTS."),
+    "WEB-JS-001": ("Look up allowed actions", "Map allowed names to functions instead of building code from text."),
+    "WEB-JS-002": ("Build elements one by one", "Create elements with the DOM API and set their text."),
+    "WEB-JS-003": ("Keep the token on the server", "Hold the token in a server session and give the browser only a session cookie."),
+    "WEB-JS-004": ("Use a direct channel", "Use a MessageChannel handed to the one frame that needs it."),
+    "WEB-REACT-001": ("Render a limited format", "Render Markdown or your own structure with components that never take raw HTML."),
+    "WEB-REACT-002": ("Use a button", "Replace the link with a button and an onClick handler."),
+    "WEB-NEXT-001": ("Check in one place", "Protect the whole path in middleware and test that it covers every route."),
+    "WEB-NEXT-002": ("Handle it another way", "Meet the need without the setting, such as converting uploaded SVG files to PNG."),
+    "WEB-CORS-001": ("Avoid cross-origin calls", "Serve the page and its API from one origin."),
+    "WEB-HTML-001": ("Bundle the library", "Install it as a project dependency and ship it with your own files."),
+    "WEB-COV-001": ("Scan it separately", "Zip the missed part on its own and scan it."),
+    "WEB-SITE-001": ("Use a managed front end", "Put the site behind a hosting service or proxy that provides HTTPS."),
+    "WEB-SITE-002": ("Close port 80", "Stop answering unencrypted requests, and rely on HSTS for returning visitors."),
+    "WEB-SITE-003": ("Use automatic certificates", "Let the host or an ACME client issue and renew the certificate."),
+    "WEB-SITE-004": ("Monitor expiry", "Alert the owner well before the date."),
+    "WEB-SITE-005": ("Set it at the edge", "Turn HSTS on at the CDN or load balancer."),
+    "WEB-SITE-006": ("Start with a narrow policy", "Begin with object-src 'none'; base-uri 'self'; frame-ancestors 'none' and tighten scripts next."),
+    "WEB-SITE-007": ("Use strict-dynamic", "Allow scripts by nonce and let those load what they need."),
+    "WEB-SITE-008": ("Set it at the edge", "Add the header at the CDN or load balancer."),
+    "WEB-SITE-009": ("Set it at the edge", "Add the header at the CDN or load balancer."),
+    "WEB-SITE-010": ("Set it in the page", "Use a referrer meta tag where headers cannot be changed."),
+    "WEB-SITE-011": ("Rewrite headers at the proxy", "Remove them at the reverse proxy."),
+    "WEB-SITE-012": ("Use host-only cookie names", "Name sign-in cookies with the __Host- prefix, which requires safe settings."),
+    "WEB-SITE-013": ("Serve one origin", "Put the API behind the same origin as the page."),
+    "WEB-SITE-014": ("Upgrade automatically", "Add upgrade-insecure-requests to the Content Security Policy while fixing the links."),
+    "WEB-SITE-015": ("Use a sign-in service", "Redirect to an established identity provider."),
+    "WEB-SITE-016": ("Protect it", "If it is really a development site, label it Development and limit who can reach it."),
+    "WEB-SITE-017": ("Use short-lived tokens", "Issue a limited, short-lived token to a signed-in user from the server."),
+    "WEB-SITE-018": ("Limit access", "Serve source maps only to your own network or monitoring service."),
+    "WEB-SITE-019": ("Publish only built files", "Deploy a build output folder, never the project folder."),
+}
+scanner.ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in _ALT.items()})

@@ -21,6 +21,7 @@ import githublogin
 import scheduler
 import store
 import tickets
+import webfetch
 
 COOKIE = "falcon_session"
 CSRF_HEADER = "x-falcon-csrf"
@@ -30,7 +31,8 @@ LOCAL_USER = {"id": 0, "username": "local", "displayName": "Local user", "role":
 PUBLIC = {("GET", "/account/state"), ("POST", "/account/login"), ("POST", "/account/setup"),
           ("GET", "/account/github/start"), ("GET", "/account/github/callback")}
 AUDITED = {("POST", "/scan/upload"): "scan.run", ("POST", "/scan"): "scan.run.live", ("POST", "/gate"): "gate.run",
-           ("POST", "/fix"): "fix.generate", ("POST", "/report/pdf"): "report.pdf", ("POST", "/solution/extract"): "solution.import"}
+           ("POST", "/fix"): "fix.generate", ("POST", "/report/pdf"): "report.pdf", ("POST", "/solution/extract"): "solution.import",
+           ("POST", "/web/extract"): "web.code.import"}
 
 
 def auth_enabled() -> bool:
@@ -84,6 +86,12 @@ async def gate_middleware(request: Request, call_next):
 
 def me(request: Request) -> dict:
     return request.state.user
+
+
+def log_site_check(request: Request, url: str, environment: str, actor: str | None = None) -> None:
+    """An audit entry for each website the server is asked to visit. The query part of the address is left out."""
+    user = getattr(request.state, "user", None) or LOCAL_USER
+    audit.log(actor or user["username"], "web.site.check", webfetch.shown(url)[:200], {"environment": environment[:20]}, client_ip(request), user["role"])
 
 
 def bad(e: Exception, code: int = 400) -> HTTPException:

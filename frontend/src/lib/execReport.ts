@@ -1,4 +1,5 @@
 import { logoSrc } from "./logoData";
+import { notScannedHtml } from "./report";
 import type { Application, IssueState, ScanRecord } from "../types";
 import { fingerprintsOf, toRows, type FindingRow } from "./findingRows";
 import { countBySeverity, previousOf } from "./compare";
@@ -49,14 +50,19 @@ export function toExecHtml(history: ScanRecord[], apps: Application[], issueOf: 
     .map((r) => ({ r, days: Math.floor((now - firstSeen(r.rec, r.fingerprint)) / DAY) })).sort((a, b) => b.days - a.days).slice(0, 10);
   const byCat = Object.entries(open.filter((r) => r.severity !== "Low").reduce<Record<string, number>>((m, r) => { m[r.classification] = (m[r.classification] ?? 0) + 1; return m; }, {}))
     .sort((a, b) => b[1] - a[1]).slice(0, 6);
-  const kinds = latest.flatMap((r) => r.response.results).reduce<Record<string, number>>((m, r) => { const k = kindOf(r); m[k] = (m[k] ?? 0) + 1; return m; }, {});
+  const kinds = latest.flatMap((r) => r.response.results).filter((r) => !r.notScanned).reduce<Record<string, number>>((m, r) => { const k = kindOf(r); m[k] = (m[k] ?? 0) + 1; return m; }, {});
 
-  const banner = openBy("High") > 0
+  const latestResults = latest.flatMap((r) => r.response.results);
+  const missed = latestResults.filter((r) => r.notScanned);
+  const found = openBy("High") > 0
     ? { cls: "bad", text: `Attention needed: ${openBy("High")} High-risk finding(s) are open across ${perApp.filter((a) => a.High > 0).length} of ${perApp.length} application(s).` }
     : openBy("Medium") > 0 ? { cls: "warn", text: `No High-risk findings are open. ${openBy("Medium")} Medium finding(s) need to be planned.` }
     : { cls: "ok", text: "No High or Medium findings are open in the latest assessments." };
+  const banner = missed.length && openBy("High") === 0
+    ? { cls: "bad", text: `Incomplete: ${missed.length} item(s) were not scanned in the latest assessments, so this is not the full picture.` } : found;
 
   const actions: string[] = [];
+  if (missed.length) actions.push(`Fix or remove the ${missed.length} item(s) that were not scanned, then scan again.`);
   if (openBy("High")) actions.push(`Fix, or formally accept with a written reason, the ${openBy("High")} open High finding(s) first.${topHigh[0] ? ` The oldest has been open ${topHigh[0].days} day(s).` : ""}`);
   if (byCat[0]) actions.push(`Most open High and Medium findings are in "${byCat[0][0]}" (${byCat[0][1]}). Start there for the biggest reduction.`);
   if (unjustified) actions.push(`${unjustified} accepted risk(s) have no written justification. Add one, and who approved it.`);
@@ -65,7 +71,7 @@ export function toExecHtml(history: ScanRecord[], apps: Application[], issueOf: 
 
   const th = (s: string) => `<th>${s}</th>`;
   const appRows = perApp.map((a) => `<tr><td>${esc(a.name)}</td><td>${esc(new Date(a.rec.createdAt).toLocaleDateString())}</td><td class="${a.worst}">${a.worst}</td>
-<td>${a.rec.response.results.length}</td><td class="High">${a.High}</td><td class="Medium">${a.Medium}</td><td class="Low">${a.Low}</td>
+<td>${a.rec.response.results.filter((x) => !x.notScanned).length}</td><td class="High">${a.High}</td><td class="Medium">${a.Medium}</td><td class="Low">${a.Low}</td>
 <td>${a.change === null ? "first scan" : a.change === 0 ? "no change" : a.change < 0 ? `${-a.change} fewer` : `${a.change} more`}</td></tr>`).join("");
   const highRows = topHigh.map(({ r, days }) => `<tr><td>${esc(r.rec.appName ?? "Ad hoc")}</td><td>${esc(r.sink)}</td><td>${esc(r.type)}<br><small>${esc(r.ruleId)} · ${esc(r.source)}</small></td><td>${days} d</td><td>${esc(r.status)}</td></tr>`).join("");
 
@@ -79,7 +85,8 @@ td.High,.High{color:#b42318;font-weight:700}td.Medium,.Medium{color:#b54708;font
 <div class="cover"><img src="${logoSrc()}" height="60" alt=""><div><h1>Executive security summary</h1><div class="note">Falcon Scan: Automation &amp; AI Security Analyzer</div></div></div>
 <p>${esc(meta.system || "All applications")}${meta.organization ? ` · ${esc(meta.organization)}` : ""} · ${esc(new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" }))}${meta.assessor ? ` · prepared by ${esc(meta.assessor)}` : ""}</p>
 <div class="banner ${banner.cls}">${esc(banner.text)}</div>
-<div class="kpi"><div><b>${perApp.length}</b>Applications assessed</div><div><b>${latest.reduce((n, r) => n + r.response.results.length, 0)}</b>Files and flows</div><div class="High"><b>${openBy("High")}</b>Open High</div>
+${notScannedHtml(latestResults)}
+<div class="kpi"><div><b>${perApp.length}</b>Applications assessed</div><div><b>${latestResults.length - missed.length}</b>Files and flows</div><div class="High"><b>${openBy("High")}</b>Open High</div>
 <div class="Medium"><b>${openBy("Medium")}</b>Open Medium</div><div class="Low"><b>${openBy("Low")}</b>Open Low</div><div><b>${fixed}</b>Fixed</div><div><b>${accepted.length}</b>Accepted risk</div></div>
 ${meta.purpose.trim() ? `<p>${esc(meta.purpose)}</p>` : ""}
 <h2>Applications at a glance</h2><table><tr>${["Application", "Last assessed", "Risk", "Files", "High", "Medium", "Low", "Change since previous"].map(th).join("")}</tr>${appRows || '<tr><td colspan="8">No assessments yet.</td></tr>'}</table>

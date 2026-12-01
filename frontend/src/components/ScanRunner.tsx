@@ -110,6 +110,13 @@ export default function ScanRunner({ results, startCompleted, onComplete }: Prop
         <div className="bar"><div style={{ width: `${overall}%` }} /></div>
       </div>
 
+      {results.some((r) => r.notScanned) && (
+        <div className="runner-missed" role="alert">
+          <b>Incomplete: not everything was scanned.</b>
+          {results.filter((r) => r.notScanned).map((r) => <p key={r.flowId}>{r.name}: {r.error}</p>)}
+        </div>
+      )}
+
       {finished && (
         <div className="runner-done">
           <span><b>{found.length} finding(s)</b> across {total} steps — High {sev("High")} · Medium {sev("Medium")} · Low {sev("Low")}</span>

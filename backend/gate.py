@@ -2,6 +2,9 @@
 
 The gate fails when any finding at or above `failOn` is not covered by a valid waiver.
 A waiver needs a rule, a reason and an expiry date. Expired or incomplete waivers do not apply.
+
+The gate also fails when something in a folder, or a website or web project, was not scanned, because the findings then say nothing about it. Waivers cannot
+cover that. With failOn "none" the run only reports, so it is listed but does not fail.
 """
 from datetime import date
 
@@ -28,11 +31,25 @@ def scan_items(items: list[dict], policy: dict | None) -> list[dict]:
         try:
             r = dispatch.scan_any(it["file"], it["content"], scan_policy)
         except Exception as e:   # one bad file must not hide the rest
-            r = {"flowId": it["file"], "name": it["file"], "error": str(e), "findings": [],
-                 "connectors": [], "risk": "Unknown", "score": 0}
+            r = failed_result(it["file"], it["content"], str(e))
         r["file"] = it["file"]
         out.append(r)
     return out
+
+
+def failed_result(file: str, content, error: str) -> dict:
+    """The result for something that could not be scanned. A website that could not be checked is marked so that the gate fails:
+    otherwise a site that is down, or blocked, would pass."""
+    result = {"flowId": file, "name": file, "error": error, "findings": [], "connectors": [], "risk": "Unknown", "score": 0}
+    if isinstance(content, dict) and content.get("format") in ("web-site", "web-source"):
+        result.update(error=f"NOT scanned. {error}", notScanned=True)
+    return result
+
+
+def not_scanned(file: str, reason: str) -> dict:
+    """A result that stands for an archive whose contents were never scanned."""
+    return {"flowId": file, "name": file, "file": file, "error": f"NOT scanned. {reason}", "notScanned": True,
+            "findings": [], "connectors": [], "risk": "Unknown", "score": 0}
 
 
 def _check_waiver(w: dict, today: date) -> tuple[str, str | None]:
@@ -85,5 +102,7 @@ def evaluate(results: list[dict], gate: dict | None, today: date | None = None) 
             w = next((w for w in waivers if _matches(w, r, f)), None)
             (waived if w else blocking).append({**item, "waiver": w} if w else item)
     errors = [{"file": r.get("file"), "error": r["error"]} for r in results if r.get("error")]
-    return {"passed": not blocking, "failOn": gate.get("failOn", "High"), "counts": counts,
+    missed = [{"file": r.get("file"), "error": r["error"]} for r in results if r.get("notScanned")]
+    passed = not blocking and (not missed or threshold == 99)
+    return {"passed": passed, "notScanned": missed, "failOn": gate.get("failOn", "High"), "counts": counts,
             "blocking": blocking, "waived": waived, "expiredWaivers": expired, "invalidWaivers": invalid, "errors": errors}

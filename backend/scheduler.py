@@ -17,6 +17,7 @@ import db
 import dispatch
 import gate
 import store
+import webfetch
 
 MIN_INTERVAL = 15
 MAX_FILES = 300
@@ -103,17 +104,28 @@ def _new_id() -> str:
     return format(int(time.time() * 1000), "x") + secrets.token_hex(2)
 
 
-def _collect_folder(sched: dict) -> list[dict]:
+def _collect_folder(sched: dict) -> tuple[list[dict], list[tuple[str, str]]]:
+    """Return (files, unscanned): unscanned lists (name, reason) for archives in the folder that could not be read."""
     import falconscan                                # imported here: it pulls in the whole scanner stack
     root = scan_root()
     if root is None:
         raise ValueError("The server has no FALCON_SCAN_ROOT folder.")
     p = _inside(root, sched["sourceRef"])
-    items, _notes, errors = falconscan.collect([str(p)])
+    unscanned: list = []
+    items, _notes, errors = falconscan.collect([str(p)], unscanned)
+
+    def below(path: str) -> str:
+        try:
+            return str(pathlib.Path(path).relative_to(p))
+        except ValueError:
+            return pathlib.Path(path).name
+
+    missed = [(below(path), reason) for path, reason in unscanned]
     if errors:
         raise ValueError("; ".join(errors)[:300])
     if not items:
-        raise ValueError("No flow, agent or RPA files were found in that folder.")
+        raise ValueError("No flow, agent or RPA files were found in that folder."
+                         + (f" NOT scanned: {', '.join(n for n, _ in missed)}" if missed else ""))
     if len(items) > MAX_FILES or sum(len(str(i["content"])) for i in items) > MAX_BYTES:
         raise ValueError(f"The folder has too many or too large files (limit {MAX_FILES} files).")
     out = []
@@ -123,7 +135,7 @@ def _collect_folder(sched: dict) -> list[dict]:
         except ValueError:
             name = pathlib.Path(i["file"]).name if pathlib.Path(i["file"]).is_file() else i["file"]    # an archive entry keeps its "pack.zip:Main.xaml" label
         out.append({"filename": name, "content": i["content"]})
-    return out
+    return out, missed
 
 
 def _verdict(results: list[dict], app_id: str, fail_on: str) -> tuple[bool, int, dict]:
@@ -144,7 +156,7 @@ def run(sid: int, actor: str = "scheduler", now: float | None = None) -> dict:
         if not row:
             raise ValueError("No such schedule.")
         s = _row(row)
-        status, rec_id = "", None
+        status, rec_id, missed = "", None, []
         try:
             if s["sourceType"] == "application":
                 app = next((a for a in store.list_applications() if a["id"] == s["sourceRef"]), None)
@@ -152,23 +164,32 @@ def run(sid: int, actor: str = "scheduler", now: float | None = None) -> dict:
                     raise ValueError("The application no longer exists.")
                 app_id, app_name, files = app["id"], app["name"], app["flows"]
             else:
-                app_id, app_name, files = f"sched-{sid}", f"Schedule: {s['name']}", _collect_folder(s)
+                app_id, app_name = f"sched-{sid}", f"Schedule: {s['name']}"
+                files, missed = _collect_folder(s)
                 store.save_application({"id": app_id, "name": app_name, "description": f"Files read from {s['sourceRef']}", "flows": files}, "scheduler")
             if not files:
                 raise ValueError("The application has no files to scan.")
             pol = store.get_policy()
             results = gate.scan_items([{"file": f["filename"], "content": f["content"]} for f in files],
                                       {"disabled": pol["disabled"], "severity": pol["severity"]})
+            results += [gate.not_scanned(name, reason) for name, reason in missed]     # saved with the assessment, so it shows there too
+            for f in files:      # a website is visited again on every run; record each visit
+                if isinstance(f["content"], dict) and f["content"].get("format") == "web-site":
+                    audit.log(f"schedule:{s['name']}", "web.site.check", webfetch.shown(str(f["content"].get("url", "")))[:200],
+                              {"environment": str(f["content"].get("environment", ""))[:20]}, role="system")
+            missed = [(r["file"], r["error"]) for r in results if r.get("notScanned")]
             rec_id = _new_id()
             store.add_assessment({"id": rec_id, "createdAt": datetime.now(timezone.utc).isoformat(), "source": "scheduled", "appId": app_id, "appName": app_name,
                                   "config": pol["name"], "disabled": pol["disabled"], "completed": True,
                                   "response": {"environmentId": "uploaded", "results": results}}, f"schedule:{s['name']}")
+            gap = f"{len(missed)} item(s) NOT scanned: {', '.join(n for n, _ in missed)}"[:200] if missed else ""
             if s["failOn"] == "none":
-                status = "Scanned"
+                status = f"Scanned, incomplete: {gap}" if gap else "Scanned"
             else:
                 ok, n, _ = _verdict(results, app_id, s["failOn"])
-                status = "Gate passed" if ok else f"Gate failed: {n} blocking finding(s)"
-            errs = sum(1 for r in results if r.get("error"))
+                why = ([f"{n} blocking finding(s)"] if n else []) + ([gap] if gap else [])
+                status = "Gate passed" if ok and not gap else "Gate failed: " + "; ".join(why)
+            errs = sum(1 for r in results if r.get("error") and not r.get("notScanned"))
             if errs:
                 status += f" ({errs} file(s) could not be read)"
         except Exception as e:

@@ -12,6 +12,7 @@ import dispatch
 import modeldriven
 import rpascan
 import scanner
+import webscan
 import workflowscan
 from flowio import locate_definition, normalize
 
@@ -143,6 +144,8 @@ def _no_fix(filename: str, content: dict, policy: dict | None) -> dict:
 
 
 def fix_flow(filename: str, content: dict, policy: dict | None = None) -> dict:
+    if webscan.kind_of(content):
+        raise ValueError("There is no automatic fix for web applications. See How to fix on each finding.")
     if modeldriven.kind_of(content) or workflowscan.kind_of(content):
         return _no_fix(filename, content, policy)
     kind = agentscan.kind_of(content)

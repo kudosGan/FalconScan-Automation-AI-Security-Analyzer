@@ -4,7 +4,7 @@ const isZip = (f: File) => /\.(zip|nupkg)$/i.test(f.name);
 // RPA exports are text (XML or JSON) and travel in a small wrapper so the backend can tell what they are.
 const RPA_TEXT = /\.(xaml|bot|atmx|bprelease|bpobject|bpprocess|xml)$/i;
 
-async function toBase64(file: File): Promise<string> {
+export async function toBase64(file: File): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));

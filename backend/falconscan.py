@@ -2,8 +2,11 @@
 
   python falconscan.py flows/ release.zip --policy gate.json --format sarif --output falcon.sarif
   python falconscan.py flows/ --fail-on Medium --fix-dir fixed/
+  python falconscan.py --web-code ./my-app --when "Before release"                            (before deploying)
+  python falconscan.py --web-url https://my-app.example --environment Production --when "After release" --i-am-authorized
 
 Exit codes: 0 gate passed, 1 gate failed, 2 bad input (nothing to scan, unreadable policy, unreadable named file).
+The gate also fails (1) when a .zip or .nupkg found in a folder could not be read, unless failOn is none.
 Policy file (JSON), all keys optional:
   {"failOn": "High", "disabled": ["PA-TRG-002"], "severity": {"PA-GOV-003": "Medium"},
    "dlp": {"business": [], "nonBusiness": [], "blocked": [], "defaultGroup": "nonBusiness"},
@@ -19,6 +22,7 @@ from datetime import date
 import dispatch
 import fixer
 import gate
+import webscan
 from flowio import extract_solution, locate_definition
 
 RPA_SUFFIXES = tuple(dispatch.RPA_TEXT_EXTENSIONS)
@@ -26,8 +30,11 @@ ARCHIVE_SUFFIXES = (".zip", ".nupkg")
 from sarif import to_sarif
 
 
-def collect(paths: list[str]) -> tuple[list[dict], list[str], list[str]]:
-    """Return (items, notes, errors). Files found inside a folder that are not flows are skipped with a note."""
+def collect(paths: list[str], unscanned: list | None = None) -> tuple[list[dict], list[str], list[str]]:
+    """Return (items, notes, errors). Files found inside a folder that are not flows are skipped with a note.
+
+    An archive found in a folder that cannot be read at all is also added to `unscanned` as (path, reason): it may hold
+    automations, so the caller must not treat the folder as fully scanned."""
     items, notes, errors = [], [], []
 
     def add_file(p: pathlib.Path, named: bool):
@@ -38,6 +45,8 @@ def collect(paths: list[str]) -> tuple[list[dict], list[str], list[str]]:
                 notes.extend(f"{p.name}: skipped {s['file']} ({s['reason']})" for s in got["skipped"])
                 if not got["flows"]:
                     (errors if named else notes).append(f"{p}: {got['warning']}")
+                    if not named and unscanned is not None:
+                        unscanned.append((str(p), got["warning"]))
             else:
                 if p.suffix.lower() in RPA_SUFFIXES:
                     content = dispatch.wrap_text(p.name, p.read_text(encoding="utf-8-sig"))
@@ -50,6 +59,8 @@ def collect(paths: list[str]) -> tuple[list[dict], list[str], list[str]]:
                 items.append({"file": str(p), "content": content})
         except (OSError, ValueError) as e:
             (errors if named else notes).append(f"{p}: {e}")
+            if not named and unscanned is not None and p.suffix.lower() in ARCHIVE_SUFFIXES:
+                unscanned.append((str(p), str(e)))
 
     for raw in paths:
         p = pathlib.Path(raw)
@@ -62,6 +73,16 @@ def collect(paths: list[str]) -> tuple[list[dict], list[str], list[str]]:
         else:
             errors.append(f"{raw}: not found")
     return items, notes, errors
+
+
+def gate_line(verdict: dict) -> str:
+    missed = len(verdict["notScanned"])
+    if verdict["passed"]:
+        return "GATE PASSED" + (f" (report only). INCOMPLETE: {missed} item(s) NOT scanned" if missed else "")
+    why = [f"{len(verdict['blocking'])} blocking finding(s)"] if verdict["blocking"] else []
+    if missed:
+        why.append(f"{missed} item(s) NOT scanned")
+    return "GATE FAILED: " + "; ".join(why)
 
 
 def text_report(results: list[dict], verdict: dict) -> str:
@@ -79,13 +100,20 @@ def text_report(results: list[dict], verdict: dict) -> str:
         lines.append(f"  waiver not applied ({x['problem']}): {json.dumps(x['waiver'])}")
     c = verdict["counts"]
     lines.append(f"\nFindings: {c['High']} High, {c['Medium']} Medium, {c['Low']} Low. Gate fails on {verdict['failOn']} or worse.")
-    lines.append("GATE PASSED" if verdict["passed"] else f"GATE FAILED: {len(verdict['blocking'])} blocking finding(s)")
+    for m in verdict["notScanned"]:
+        lines.append(f"  NOT SCANNED  {m['file']}: fix the cause, then scan again")
+    lines.append(gate_line(verdict))
     return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="falconscan", description="Scan Power Automate flows and gate a release.")
-    ap.add_argument("paths", nargs="+", help="flow .json files, solution .zip files, or folders")
+    ap.add_argument("paths", nargs="*", help="flow .json files, solution .zip files, or folders")
+    ap.add_argument("--web-code", action="append", default=[], metavar="PATH", help="a web project's source: a folder or a .zip (HTML, CSS, JavaScript, TypeScript, React, Next.js)")
+    ap.add_argument("--web-url", action="append", default=[], metavar="URL", help="a running website to check with read-only requests; needs --i-am-authorized")
+    ap.add_argument("--environment", choices=webscan.ENVIRONMENTS, default="Production", help="which environment --web-url is")
+    ap.add_argument("--when", choices=webscan.PHASES, default="Routine check", help="recorded in the report for --web-url")
+    ap.add_argument("--i-am-authorized", action="store_true", help="confirms that you own the sites given or have permission to test them")
     ap.add_argument("--policy", help="gate / scan policy JSON file")
     ap.add_argument("--fail-on", choices=["High", "Medium", "Low", "none"], help="overrides failOn in the policy")
     ap.add_argument("--format", choices=["text", "json", "sarif"], default="text")
@@ -112,7 +140,27 @@ def main(argv: list[str] | None = None) -> int:
         print(f"falconscan: {e}", file=sys.stderr)
         return 2
 
-    items, notes, errors = collect(a.paths)
+    unscanned: list = []
+    items, notes, errors = collect(a.paths, unscanned)
+    if a.web_url and not a.i_am_authorized:
+        print("error: --web-url needs --i-am-authorized: only test sites that you own or have permission to test", file=sys.stderr)
+        return 2
+    for raw in a.web_code:
+        p = pathlib.Path(raw)
+        try:
+            if p.is_dir():
+                got = webscan.read_project_folder(p)
+            elif p.is_file() and p.suffix.lower() == ".zip":
+                got = webscan.read_project_zip(p.name, p.read_bytes())
+            else:
+                raise ValueError("give a folder or a .zip file")
+            items.extend({"file": f["filename"], "content": f["content"]} for f in got["flows"])
+            if got.get("warning"):
+                errors.append(f"{raw}: {got['warning']}")
+        except (OSError, ValueError) as e:
+            errors.append(f"{raw}: {e}")
+    items.extend({"file": url.split("?")[0], "content": {"format": webscan.SITE_FORMAT, "url": url, "environment": a.environment,
+                                                      "phase": a.when, "authorized": True}} for url in a.web_url)
     for m in notes:
         print(f"note: {m}", file=sys.stderr)
     for m in errors:
@@ -122,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
             print("error: no flow files found", file=sys.stderr)
         return 2
 
-    results = gate.scan_items(items, policy)
+    results = gate.scan_items(items, policy) + [gate.not_scanned(path, reason) for path, reason in unscanned]
     verdict = gate.evaluate(results, policy, today)
 
     if a.fix_dir:
@@ -145,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
         pathlib.Path(a.output).write_text(body, encoding="utf-8")
         print(f"report written to {a.output}", file=sys.stderr)
         if a.format != "text":
-            print("GATE PASSED" if verdict["passed"] else f"GATE FAILED: {len(verdict['blocking'])} blocking finding(s)", file=sys.stderr)
+            print(gate_line(verdict), file=sys.stderr)
     else:
         print(body)
     return 0 if verdict["passed"] else 1

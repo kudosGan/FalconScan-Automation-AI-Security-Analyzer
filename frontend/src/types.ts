@@ -32,7 +32,7 @@ export type FlowResult = {
   metadata?: Record<string, string | number | null>;
   flowId: string; name: string; state?: string; connectors: string[];
   triggerCount?: number; actionCount?: number; findings: Finding[];
-  risk: Risk; score: number; error?: string;
+  risk: Risk; score: number; error?: string; notScanned?: boolean;
 };
 export type ScanResponse = { environmentId: string; results: FlowResult[] };
 

@@ -39,3 +39,5 @@
 .sev-pill:not(.clean):hover { filter:brightness(1.15); box-shadow:0 0 0 2px rgba(0,0,0,.12); }
 .line-note { display:flex; gap:8px; align-items:center; padding:4px 10px; background:#fff8db; border-bottom:1px solid #f1e3a1; font-size:12px; min-height:26px; }
 .line-note .ln { flex-shrink:0; font-weight:700; color:#8a6500; font-variant-numeric:tabular-nums; }
+.runner-missed { background:#fff8db; border:1px solid #e0a800; border-radius:var(--radius); padding:8px 12px; margin-bottom:var(--gap); }
+.runner-missed p { margin:4px 0 0; }

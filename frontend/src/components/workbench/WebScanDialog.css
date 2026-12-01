@@ -1,0 +1,7 @@
+.wiz.web-scan { width:640px; max-width:calc(100vw - 24px); max-height:calc(100vh - 24px); display:flex; flex-direction:column; }
+.web-scan .wiz-body { overflow-y:auto; }
+.web-row { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+.web-row > input, .web-row > select { margin-left:auto; width:430px; max-width:70%; padding:3px 5px; border:1px solid #888; font-size:12px; }
+.web-scan .wiz-group .muted { margin:4px 0; font-size:11px; }
+.web-confirm { display:flex; align-items:center; gap:6px; padding:5px 8px; background:#fff8db; border:1px solid #e0a800; font-weight:600; }
+.web-scan .wiz-radio span { font-size:11px; }

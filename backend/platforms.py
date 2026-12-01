@@ -18,6 +18,8 @@ PLATFORMS = [
      "scope": "Automation Anywhere (.bot, .atmx) and Blue Prism (.bprelease, .bpobject, .bpprocess): basic schema-free checks only, not verified against real exports."},
     {"id": "workflow-automation", "name": "n8n and Make", "phase": 5, "status": "active", "adapter": "workflowscan.scan_workflow",
      "scope": "n8n workflow JSON and Make scenario blueprints: open webhooks, hard-coded secrets, plain HTTP, disabled TLS checks, shell and code steps, SQL built from data, AI services, ignored errors, pinned test data."},
+    {"id": "web-apps", "name": "Web applications", "phase": 6, "status": "limited", "adapter": "webscan.scan_web",
+     "scope": "Source code (HTML, CSS, JavaScript, TypeScript, React, Next.js) with pattern and settings checks, and read-only checks of a running site (encryption, headers, cookies, cross-origin access, exposed files, secrets and source maps). No data-flow tracing, library vulnerability checks, signed-in testing or attack testing."},
     {"id": "ai-agents", "name": "AI and agentic automation", "phase": 4, "status": "active", "adapter": "agentscan.scan_agent",
      "scope": "MCP server configurations and agent definition JSON (heuristic static checks). Copilot Studio exports and runtime testing are planned."},
 ]

@@ -11,6 +11,7 @@ const platforms: { title: string; status: string; text: string }[] = [
   { title: "Model-driven apps", status: "Active", text: "Power Platform solutions: security roles, sensitive columns, auditing, form scripts, plug-in registration and environment variables." },
   { title: "UiPath", status: "Active", text: "project.json, .xaml workflows and .nupkg packages: credentials, insecure calls, logging and dependencies." },
   { title: "n8n and Make", status: "Active", text: "Workflow exports: open webhooks, hard-coded secrets, plain HTTP, disabled TLS checks, shell and code steps, SQL built from data and AI services." },
+  { title: "Web applications", status: "Basic checks", text: "HTML, CSS, JavaScript, React and Next.js code, and read-only checks of running sites: secrets, unsafe code, encryption, headers and cookies." },
   { title: "MCP servers and AI agents", status: "Active", text: "MCP configs and agent definitions: risky tools, auto-approval, exposed secrets and unsafe prompts." },
   { title: "Automation Anywhere and Blue Prism", status: "Basic checks", text: "Exports are scanned for secrets and plain-HTTP addresses. Vendor-specific rules are not yet built." },
 ];
@@ -90,7 +91,7 @@ export default function Landing() {
         <ol>
           <li>Sign in</li><li>Upload files or a solution .zip</li><li>Review findings and fixes</li><li>Report or gate the release</li>
         </ol>
-        <p className="muted">Scanning is static. Falcon Scan reads exported definitions, so it never runs your automations or touches live data.</p>
+        <p className="muted">Falcon Scan never runs your automations or uploaded code. Automations are scanned from exported files. A web site is visited only when you give its address and confirm you may test it, using read-only requests.</p>
         <AppLink className="btn big" to={cta.to}>{cta.text}</AppLink>
       </section>
       <footer className="site-foot">{BRAND.name}&trade; is a proprietary software application developed and owned by MurphyGAN. &copy; {new Date().getFullYear()} MurphyGAN. All rights reserved.</footer>

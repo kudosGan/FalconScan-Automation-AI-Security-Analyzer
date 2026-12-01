@@ -34,6 +34,9 @@ def to_sarif(results: list[dict], waived: dict[str, str] | None = None) -> dict:
             if f.get("fingerprint") in waived:
                 item["suppressions"] = [{"kind": "external", "justification": waived[f["fingerprint"]]}]
             out.append(item)
-    return {"$schema": "https://json.schemastore.org/sarif-2.1.0.json", "version": "2.1.0",
-            "runs": [{"tool": {"driver": {"name": "Falcon Scan", "rules": rules}},
-                      "results": out}]}
+    run = {"tool": {"driver": {"name": "Falcon Scan", "rules": rules}}, "results": out}
+    missed = [r for r in results if r.get("notScanned")]
+    if missed:     # an empty result list must not read as "all clear" for these files
+        run["invocations"] = [{"executionSuccessful": False, "toolExecutionNotifications": [
+            {"level": "error", "message": {"text": f"{r['file']}: {r['error']}"}} for r in missed]}]
+    return {"$schema": "https://json.schemastore.org/sarif-2.1.0.json", "version": "2.1.0", "runs": [run]}
