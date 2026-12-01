@@ -9,13 +9,13 @@ import store
 from test_package import package, zip_of
 
 SAMPLES = pathlib.Path(__file__).resolve().parents[2] / "samples"
-CLEAN = (SAMPLES / "clean-flow.json").read_text(encoding="utf-8")
+CLEAN = (SAMPLES / "Panda Test Power Automate - clean.json").read_text(encoding="utf-8")
 
 
 def folder(tmp_path, **files):
     root = tmp_path / "exports"
     (root / "team").mkdir(parents=True)
-    (root / "team" / "clean-flow.json").write_text(CLEAN, encoding="utf-8")
+    (root / "team" / "Panda Test Power Automate - clean.json").write_text(CLEAN, encoding="utf-8")
     for name, data in files.items():
         (root / "team" / name.replace("__", ".")).write_bytes(data)
     return root
@@ -78,7 +78,7 @@ def test_a_scheduled_scan_with_findings_names_both_reasons(tmp_path, monkeypatch
 
 def test_a_folder_with_only_an_unread_archive_names_it(tmp_path, monkeypatch):
     root = folder(tmp_path, broken__zip=b"junk")
-    (root / "team" / "clean-flow.json").unlink()
+    (root / "team" / "Panda Test Power Automate - clean.json").unlink()
     assert falconscan.main([str(root / "team")]) == 2
     monkeypatch.setenv("FALCON_SCAN_ROOT", str(root))
     status = scheduler.run(scheduler.create("Exports", "folder", "team", 60, "High", "alan")["id"])["lastStatus"]

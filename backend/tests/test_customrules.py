@@ -14,7 +14,7 @@ import store
 from sarif import to_sarif
 
 SAMPLES = pathlib.Path(__file__).resolve().parents[2] / "samples"
-AGENT = json.loads((SAMPLES / "ai-agent-clean.json").read_text(encoding="utf-8"))
+AGENT = json.loads((SAMPLES / "Panda Test AI Agent - clean.json").read_text(encoding="utf-8"))
 
 
 def rule(text="corp-sql-01", **kw):

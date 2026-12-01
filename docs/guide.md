@@ -102,7 +102,7 @@ steps, and environment variables. **A role, table or column that was not added t
 Limits:
 
 - **Not yet tested on a real export.** The file layout follows the documented solution format and is tested on a made-up solution
-  (`samples/model-driven-risky.zip`; its credentials are fake). Compare the first results for your own solution with what you know is in it.
+  (`samples/Panda Test Model-driven App - risky.zip`; its credentials are fake). Compare the first results for your own solution with what you know is in it.
 - Canvas apps (`.msapp`), compiled plug-in code (`.dll`), classic workflows, business rules and business process flows are listed but not analysed.
 - Column and role checks read names and privileges. They cannot tell what a column really holds, or who is assigned to a role.
 - Environment settings are not in a solution: auditing for the environment, data loss prevention policy, sharing, teams and business units.
@@ -126,8 +126,8 @@ and edit `controls.py` to match your organisation. Custom rules have no control 
 
 Drop an MCP configuration (`mcp.json`, desktop AI client or editor `mcpServers`, VS Code `servers`) or an agent definition file (instructions plus a `tools`
 list and/or a model, OpenAI / Azure style) into any file dropzone, the command line (`python falconscan.py mcp.json agent.json`) or `POST /scan/upload`.
-The same gate, waivers, SARIF output, SA&A report and "Generate fixed copy" work for these files. Samples: `samples/mcp-config-risky.json`,
-`samples/ai-agent-risky.json`, `samples/ai-agent-clean.json` (all credentials in them are fake).
+The same gate, waivers, SARIF output, SA&A report and "Generate fixed copy" work for these files. Samples: `samples/Panda Test MCP Server - risky.json`,
+`samples/Panda Test AI Agent - risky.json`, `samples/Panda Test AI Agent - clean.json` (all credentials in them are fake).
 
 18 rules (`AG-*`), each with CWE and OWASP LLM Top 10 (2025) references: secrets in config, remote MCP servers over HTTP or without a credential,
 unpinned packages/images, shell or inline-code launchers, broad file access, privileged containers, disabled TLS checks, auto-approved tools,
@@ -141,7 +141,7 @@ settings, auto-approval and `require_approval: never`.
 
 ## n8n and Make
 
-**Active.** Drop an exported n8n workflow (`.json`) or a Make scenario blueprint (`.json`) into any file dropzone, the command line or the API; Falcon Scan recognises them by their structure. Thirteen `WF-*` rules cover webhooks open to anyone, hard-coded secrets (in node settings, headers and code steps), plain-HTTP addresses, disabled TLS checks, shell and code steps, SQL built from workflow data, data sent to AI services, ignored errors, pinned test data, a missing error workflow and inactive workflows. Secret values are hidden in results and reports. Checks use the fields the products document; a field missing from an export means the check does not fire, so a clean result is not proof of safety. Samples are in `samples/` (`n8n-risky.json`, `n8n-clean.json`, `make-risky.json`). Zapier, Workato and ServiceNow Flow Designer are planned.
+**Active.** Drop an exported n8n workflow (`.json`) or a Make scenario blueprint (`.json`) into any file dropzone, the command line or the API; Falcon Scan recognises them by their structure. Thirteen `WF-*` rules cover webhooks open to anyone, hard-coded secrets (in node settings, headers and code steps), plain-HTTP addresses, disabled TLS checks, shell and code steps, SQL built from workflow data, data sent to AI services, ignored errors, pinned test data, a missing error workflow and inactive workflows. Secret values are hidden in results and reports. Checks use the fields the products document; a field missing from an export means the check does not fire, so a clean result is not proof of safety. Samples are in `samples/` (`Panda Test n8n - risky.json`, `Panda Test n8n - clean.json`, `Panda Test Make - risky.json`). Zapier, Workato and ServiceNow Flow Designer are planned.
 
 ## UiPath and other RPA platforms
 
@@ -151,7 +151,7 @@ activity properties, connection strings, code), `RPA-NET-001` plain-HTTP address
 code or PowerShell, `UIP-DB-001` SQL built by concatenation, `UIP-LOG-001` secret-looking variables in log messages, and for `project.json`:
 `UIP-PRJ-001` unpinned dependencies, `UIP-PRJ-002` sensitive values not excluded from logs, `UIP-PRJ-003` legacy framework.
 Secret values are hidden in results, reports and SARIF. Automatic fixes: `http://` to `https://`, and dependency minimums to exact `[x.y.z]`.
-Samples: `samples/uipath-project.json`, `uipath-Main.xaml`, `uipath-clean.xaml` (synthetic, fake credentials).
+Samples: `samples/Panda Test UiPath - project.json`, `Panda Test UiPath - Main.xaml`, `Panda Test UiPath - clean.xaml` (synthetic, fake credentials).
 
 **Automation Anywhere (.bot, .atmx) and Blue Prism (.bprelease, .bpobject, .bpprocess): basic checks only.** The vendor file layouts have not been
 verified against real exports, so these files get schema-free value checks: credential-looking names with literal values, token shapes,
@@ -248,7 +248,7 @@ Instead of a password, people can sign in with their GitHub account, but only th
 
 Things to know about the free Render plan: the service sleeps when idle (the first visit after a pause takes about a minute), and there is no disk, so the database is wiped whenever it restarts. For data that persists, use a paid plan and uncomment the `disk` section in `render.yaml`. Scheduled scans are off, and PDF reports fall back to the browser's print dialog, because the container has no Chrome or Edge.
 
-## Web applications (HTML, CSS, JavaScript, TypeScript, React, Next.js)
+## Web applications (HTML, CSS, JavaScript, TypeScript, React, Next.js, Node, C#/.NET)
 
 **Scan ▸ Web application scan…** (or **File ▸ Add Application ▸ Web application**) takes the project's source `.zip`, the address of the
 running site in Development, Test and Production, or both. Choose **Before release**, **After release** or **Routine check** (recorded in
@@ -258,6 +258,20 @@ the report), and scan once or repeat every hour, 6 hours, day or week. Repeating
 `dist-*`, `build-*`) are skipped and listed. Tests and minified files are checked for secrets only. Typed secrets are removed when the
 `.zip` is read, so they are not stored. A project over 1,500 files or 6 MB of source is refused; a single file over 600 KB is listed as not
 scanned. Nothing is installed, built or run.
+
+**API, SQL injection and backdoor checks** (`WEB-API-*`, `WEB-SQL-*`, `WEB-BD-*`) read JavaScript, TypeScript, C# (`.cs`, `.cshtml`),
+`.sql` files, .NET settings files and `package.json` install steps. They look at one file at a time and follow a request value only one
+step, into a variable in the same file. Input passed through functions or other files is not seen. Queries that use parameters, tagged
+templates such as ``sql`...` `` and Entity Framework's interpolated methods are not reported. A `WEB-BD-*` finding means a person should
+look: normal code can look like a backdoor, and a well hidden one will not be found. C# checks and these rules have only been tested
+with made-up code. Python, PHP, Java, Ruby, Go and other program files are listed as **not scanned** (`WEB-COV-001`).
+To try these checks, upload `samples/Panda Test .NET.zip` (made-up, deliberately unsafe code).
+
+**Supply chain checks** (`WEB-DEP-*`, `WEB-CI-*`) read `package.json` (and whether a lock file is with it), NuGet project and settings
+files, `.npmrc`, and GitHub Actions, Azure Pipelines, GitLab CI and Dockerfile files. The action, trigger, permission and untrusted-text
+rules are written for GitHub Actions. **Nothing is looked up online, so known vulnerabilities in libraries are not checked.** Other package
+systems and pipeline services are not covered. The scan details also list outside addresses named in the files, as a starting list for a
+supplier review; Falcon Scan cannot judge whether a supplier is secure, and cannot check hardware or operational technology.
 
 **Site checks** (`WEB-SITE-*` rules) are read-only `GET` requests: the page, up to 10 of its own scripts and their source maps,
 a cross-origin check, and whether `/.env` and `/.git/HEAD` are public (nothing from them is kept). There is no sign-in, form submission,
@@ -281,6 +295,6 @@ python falconscan.py --web-code ./my-app
 python falconscan.py --web-url https://www.your-site.com --environment Production --when "After release" --i-am-authorized
 ```
 
-**Not covered:** tracing data through the program, known vulnerabilities in libraries, pages behind sign-in or other pages of the site,
+**Not covered:** full tracing of data through the program, other server languages, known vulnerabilities in libraries, pages behind sign-in or other pages of the site,
 injection or other attack testing, and server settings that cannot be seen from outside. No findings does not mean an application is secure.
 Tested with made-up projects and test sites, Falcon Scan's own React code and one public static site.

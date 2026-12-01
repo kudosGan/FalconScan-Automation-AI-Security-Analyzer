@@ -24,17 +24,17 @@ def rules(result: dict) -> list[str]:
 
 
 def test_risky_flow_is_high():
-    r = scan("risky-flow.json")
+    r = scan("Panda Test Power Automate - risky.json")
     assert r["risk"] == "High"
     assert {"PA-ACT-001", "PA-ACT-003", "PA-SEC-001", "PA-TRG-001"} <= set(rules(r))
 
 
 def test_clean_flow_only_schedule_note():
-    assert rules(scan("clean-flow.json")) == ["PA-TRG-002"]
+    assert rules(scan("Panda Test Power Automate - clean.json")) == ["PA-TRG-002"]
 
 
 def test_real_format_flow_detects_each_rule():
-    r = scan("real-format-flow.json")
+    r = scan("Panda Test Power Automate - invoice.json")
     ids = rules(r)
     assert "PA-TRG-003" in ids          # triggerAuthenticationType: All
     assert "PA-ACT-004" in ids          # personal gmail recipient
@@ -44,30 +44,30 @@ def test_real_format_flow_detects_each_rule():
 
 
 def test_expressions_are_not_flagged_as_secrets():
-    r = scan("real-format-flow.json")
+    r = scan("Panda Test Power Automate - invoice.json")
     secret_locs = [f["location"] for f in r["findings"] if f["ruleId"] == "PA-SEC-001"]
     assert secret_locs == ["action:Post_to_erp"]   # Safe_call uses @parameters(...)
 
 
 def test_connectors_come_from_connection_references_and_hosts():
-    r = scan("real-format-flow.json")
+    r = scan("Panda Test Power Automate - invoice.json")
     assert {"shared_sharepointonline", "shared_office365", "shared_sql"} <= set(r["connectors"])
 
 
 def test_steps_follow_run_after_order():
-    r = scan("real-format-flow.json")
+    r = scan("Panda Test Power Automate - invoice.json")
     names = [s["name"] for s in r["steps"]]
     assert names == ["manual", "Get_item", "Notify_accountant", "Post_to_erp", "Safe_call", "Flow configuration"]
 
 
 def test_every_finding_attached_to_a_step():
-    for sample in ("risky-flow.json", "real-format-flow.json", "procurement-approval.json"):
+    for sample in ("Panda Test Power Automate - risky.json", "Panda Test Power Automate - invoice.json", "Panda Test Power Automate - procurement.json"):
         r = scan(sample)
         assert sum(len(s["findings"]) for s in r["steps"]) == len(r["findings"]), sample
 
 
 def test_logic_apps_template_is_accepted():
-    flow = _normalize("t.json", load("logic-apps-template.json"))
+    flow = _normalize("t.json", load("Panda Test Logic Apps - template.json"))
     assert flow["properties"]["definition"]["triggers"]
 
 
@@ -77,17 +77,17 @@ def test_unknown_shape_is_rejected():
 
 
 def test_metadata_fields():
-    m = scan("real-format-flow.json")["metadata"]
-    assert m["Flow name"] == "Invoice Intake (real export format)"
+    m = scan("Panda Test Power Automate - invoice.json")["metadata"]
+    assert m["Flow name"] == "Panda Test Invoice Intake"
     assert m["Type"] == "Instant"
     assert m["Actions"] == 4 and m["Connectors"] == 3
     assert m["Premium connectors"] == "shared_sql"
-    assert scan("daily-report.json")["metadata"]["Type"] == "Scheduled"
+    assert scan("Panda Test Power Automate - daily report.json")["metadata"]["Type"] == "Scheduled"
 
 
 def test_every_finding_has_fix_guidance():
-    for sample in ("risky-flow.json", "real-format-flow.json", "procurement-approval.json",
-                   "employee-onboarding.json", "daily-report.json"):
+    for sample in ("Panda Test Power Automate - risky.json", "Panda Test Power Automate - invoice.json", "Panda Test Power Automate - procurement.json",
+                   "Panda Test Power Automate - onboarding.json", "Panda Test Power Automate - daily report.json"):
         for f in scan(sample)["findings"]:
             assert f["fix"], f"{f['ruleId']} has no fix text"
     assert all(r in scanner.FIXES for r in ("PA-TRG-001", "PA-ACT-001", "PA-SEC-001", "PA-CFG-001"))
@@ -100,12 +100,12 @@ def test_every_rule_has_an_alternative_and_high_rules_are_detailed():
     for rule in ("PA-ACT-001", "PA-SEC-001"):          # High rules that are a concrete edit
         ex = scanner.EXAMPLES[rule]
         assert ex["before"] != ex["after"]
-    f = next(x for x in scan("risky-flow.json")["findings"] if x["ruleId"] == "PA-ACT-001")
+    f = next(x for x in scan("Panda Test Power Automate - risky.json")["findings"] if x["ruleId"] == "PA-ACT-001")
     assert f["alternative"]["steps"] and f["example"]["after"].startswith('"uri": "https://')
 
 
 def test_connection_analysis_classifies_publisher_and_ai():
-    r = scan("data-exposure-flow.json")
+    r = scan("Panda Test Power Automate - data exposure.json")
     by = {s["name"]: s["connection"] for s in r["steps"] if s.get("connection")}
     assert by["Get_case_record"]["publisher"] == "Microsoft" and by["Get_case_record"]["sensitivity"] == "High"
     assert "Item metadata" in " ".join(by["Get_case_record"]["dataTypes"])
@@ -117,7 +117,7 @@ def test_connection_analysis_classifies_publisher_and_ai():
 
 
 def test_data_flow_traced_through_compose_and_expressions():
-    r = scan("data-exposure-flow.json")
+    r = scan("Panda Test Power Automate - data exposure.json")
     flows = {(f["from"], f["to"]) for f in r["dataFlows"]}
     assert ("Get_case_record", "Post_to_Slack") in flows             # direct reference
     assert ("Get_case_record", "Ask_OpenAI") in flows                # via the Compose step
@@ -129,19 +129,19 @@ def test_data_flow_traced_through_compose_and_expressions():
 
 
 def test_no_data_flow_without_a_reference():
-    r = scan("clean-flow.json")
+    r = scan("Panda Test Power Automate - clean.json")
     assert r["dataFlows"] == [] and "PA-CON-001" not in rules(r)
 
 
 def test_metadata_reports_third_party_and_ai():
-    m = scan("data-exposure-flow.json")["metadata"]
+    m = scan("Panda Test Power Automate - data exposure.json")["metadata"]
     assert "Slack" in m["Third-party connectors"] and "OpenAI" in m["AI services"]
     assert m["Highest data sensitivity"] == "High"
     assert m["Owner"] == "maker@contoso.com"
 
 
-ALL_SAMPLES = ("risky-flow.json", "employee-onboarding.json", "procurement-approval.json", "daily-report.json",
-               "real-format-flow.json", "data-exposure-flow.json", "clean-flow.json")
+ALL_SAMPLES = ("Panda Test Power Automate - risky.json", "Panda Test Power Automate - onboarding.json", "Panda Test Power Automate - procurement.json", "Panda Test Power Automate - daily report.json",
+               "Panda Test Power Automate - invoice.json", "Panda Test Power Automate - data exposure.json", "Panda Test Power Automate - clean.json")
 
 
 def test_every_emitted_rule_is_in_the_catalog_with_standards():
@@ -150,12 +150,12 @@ def test_every_emitted_rule_is_in_the_catalog_with_standards():
         for f in scan(sample)["findings"]:
             assert f["ruleId"] in BY_ID, f["ruleId"]
             assert f["category"] and f["fingerprint"].count("|") == 3
-    sec = next(f for f in scan("risky-flow.json")["findings"] if f["ruleId"] == "PA-SEC-001")
+    sec = next(f for f in scan("Panda Test Power Automate - risky.json")["findings"] if f["ruleId"] == "PA-SEC-001")
     assert sec["cwe"] == "CWE-798" and sec["owasp"].startswith("A07")
 
 
 def test_policy_disables_rules_and_overrides_severity():
-    flow = _normalize("risky-flow.json", load("risky-flow.json"))
+    flow = _normalize("Panda Test Power Automate - risky.json", load("Panda Test Power Automate - risky.json"))
     base = scanner.scan_flow(flow)
     off = scanner.scan_flow(flow, {"disabled": ["PA-SEC-001", "PA-ACT-001"]})
     assert "PA-SEC-001" not in rules(off) and len(off["findings"]) < len(base["findings"])
@@ -169,7 +169,7 @@ def test_policy_disables_rules_and_overrides_severity():
 
 
 def test_fingerprint_is_stable_between_scans():
-    a = {f["fingerprint"] for f in scan("risky-flow.json")["findings"]}
-    b = {f["fingerprint"] for f in scan("risky-flow.json")["findings"]}
-    assert a == b and len(a) == len(scan("risky-flow.json")["findings"])
+    a = {f["fingerprint"] for f in scan("Panda Test Power Automate - risky.json")["findings"]}
+    b = {f["fingerprint"] for f in scan("Panda Test Power Automate - risky.json")["findings"]}
+    assert a == b and len(a) == len(scan("Panda Test Power Automate - risky.json")["findings"])
 

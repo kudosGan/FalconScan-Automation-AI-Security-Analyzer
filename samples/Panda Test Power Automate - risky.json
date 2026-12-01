@@ -1,7 +1,7 @@
 {
   "name": "risky-flow",
   "properties": {
-    "displayName": "Risky Demo Flow",
+    "displayName": "Panda Test Risky Flow",
     "state": "Started",
     "definition": {
       "triggers": {

@@ -121,10 +121,10 @@ export const HELP_HINTS: HelpHint[] = [
     notChecked: ["Copilot Studio exports, other agent formats and live prompt testing. The path checks are judgements based on tool names and descriptions."],
   },
   {
-    id: "web-app", name: "Web application", wizardType: "File ▸ Add Application ▸ Web application (code and site address)",
+    id: "web-app", name: "Web application", wizardType: "Web, Node or C#/.NET application (code and site address)", lesson: "web-applications",
     need: "The project's source code as a .zip, the address of the running site, or both.",
     steps: [
-      "Zip the project folder that holds package.json or your HTML files. You do not need node_modules or build output; they are skipped.",
+      "Zip the project folder. Include package.json or the .csproj, the lock file and the .github folder if you have them. You do not need node_modules or build output; they are skipped.",
       "Choose Scan ▸ Web application scan…",
       "Add the .zip, and the Development, Test and Production addresses you want checked.",
       "Confirm that you own the sites or have permission to test them.",
@@ -134,15 +134,21 @@ export const HELP_HINTS: HelpHint[] = [
     checks: [
       "Code: typed secrets, secret-looking public variables, unsafe HTML and code from text, tokens in browser storage, risky messages between windows.",
       "React and Next.js: raw HTML rendering, script links, routes that change data with no visible permission check, weak settings.",
+      "API use (JavaScript, TypeScript, C#): keys in web addresses, weak sign-in token checks, actions with no visible sign-in check, server calls to addresses the caller chooses.",
+      "SQL injection patterns: queries built from request input or by joining text, and dynamic SQL in .sql files.",
+      "Possible backdoors for a person to review: fixed passwords and bypass switches, request input run as commands, disguised code, suspicious outside connections and install steps.",
+      "Supply chain: packages from outside the registry, versions that are not fixed, unencrypted package sources, missing lock files.",
+      "Build pipelines (GitHub Actions, Azure Pipelines, GitLab CI, Dockerfile): outside actions that can change, untrusted text or code run with secrets, downloaded scripts, write-everything permission. Some of these apply to GitHub Actions only.",
       "Running site: HTTPS and certificate, security headers, cookie settings, cross-origin access, secrets and source maps sent to the browser, public .env and Git files.",
     ],
     notChecked: [
-      "Tracing user input through the program, and known vulnerabilities in libraries.",
+      "Following user input through functions or other files, and known vulnerabilities in libraries.",
+      "Server code in other languages such as Python, PHP or Java; those files are listed as not scanned.",
       "Pages behind sign-in, other pages of the site, and attack testing such as injection.",
       "Server settings that cannot be seen from outside.",
     ],
     tips: [
-      "These are pattern and settings checks. No findings does not mean the application is secure.",
+      "These are pattern and settings checks. No findings does not mean the application is secure or has no backdoor.",
       "A site on your own computer or a private network needs FALCON_WEB_PRIVATE_HOSTS set on the server, for example localhost:3000.",
       "Repeat scans visit the sites again but reuse the code you uploaded.",
     ],

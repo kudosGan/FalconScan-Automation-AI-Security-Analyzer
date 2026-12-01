@@ -1,7 +1,7 @@
 {
   "name": "employee-onboarding",
   "properties": {
-    "displayName": "Employee Onboarding",
+    "displayName": "Panda Test Employee Onboarding",
     "state": "Started",
     "definition": {
       "triggers": {

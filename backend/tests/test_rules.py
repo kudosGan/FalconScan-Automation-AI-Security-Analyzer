@@ -15,7 +15,7 @@ def test_every_rule_maps_to_one_owasp_low_code_category():
 
 
 def test_findings_carry_the_low_code_category():
-    flow = json.loads((SAMPLES / "risky-flow.json").read_text(encoding="utf-8"))
+    flow = json.loads((SAMPLES / "Panda Test Power Automate - risky.json").read_text(encoding="utf-8"))
     res = scanner.scan_flow(flow) if hasattr(scanner, "scan_flow") else None
     assert rules.meta("PA-SEC-001")["lcnc"] == "LCNC-SEC-08"
     if res:

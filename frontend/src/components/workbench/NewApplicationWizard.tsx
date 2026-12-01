@@ -9,6 +9,8 @@ import type { FlowFile } from "../../types";
 type Props = {
   onCancel: () => void;
   onFinish: (name: string, description: string, workingDir: string, flows: FlowFile[]) => void;
+  /** Web applications have their own setup window (code, site addresses, timing and permission). */
+  onWeb: () => void;
 };
 
 /** What kind of automation the application holds. It decides which files the Browse button offers. */
@@ -22,6 +24,9 @@ const PROJECT_TYPES: { group: string; items: { id: string; label: string; accept
     { id: "bp", label: "Blue Prism", accept: ".bprelease,.bpobject,.bpprocess,.xml" },
     { id: "n8n", label: "n8n workflow", accept: ".json" },
     { id: "make", label: "Make scenario blueprint", accept: ".json" },
+  ] },
+  { group: "Web applications", items: [
+    { id: "web", label: "Web, Node or C#/.NET application (code and site address)", accept: ".zip" },
   ] },
   { group: "AI and agents", items: [
     { id: "mcp", label: "MCP server configuration", accept: ".json" },
@@ -40,7 +45,7 @@ async function readFlows(files: File[]): Promise<FlowFile[]> {
   }));
 }
 
-export default function NewApplicationWizard({ onCancel, onFinish }: Props) {
+export default function NewApplicationWizard({ onCancel, onFinish, onWeb }: Props) {
   const [page, setPage] = useState(0);
   const [typeId, setTypeId] = useState("pa-cloud");
   const type = ALL_TYPES.find((t) => t.id === typeId)!;
@@ -153,7 +158,7 @@ export default function NewApplicationWizard({ onCancel, onFinish }: Props) {
         </div>
         <div className="wiz-foot">
           <button disabled={page === 0} onClick={() => setPage(page - 1)}>&lt; Back</button>
-          <button disabled={page === 2 || (page === 1 && !name.trim())} onClick={() => setPage(page + 1)}>Next &gt;</button>
+          <button disabled={page === 2 || (page === 1 && !name.trim())} onClick={() => (page === 0 && typeId === "web" ? onWeb() : setPage(page + 1))}>Next &gt;</button>
           <button className="primary" disabled={page === 0 || !name.trim()} onClick={() => onFinish(name.trim(), `Type: ${type.label}`, workingDir.trim(), flows)}>Finish</button>
           <button onClick={onCancel}>Cancel</button>
         </div>

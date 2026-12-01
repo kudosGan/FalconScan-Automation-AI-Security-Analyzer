@@ -318,7 +318,7 @@ def _line(text: str, pos: int) -> int:
 
 
 def _lines(text: str, positions: list[int]) -> str:
-    nums = sorted({_line(text, p) for p in positions})
+    nums = sorted({_line(text, p) for p in sorted(positions)[:200]})
     return ("line " if len(nums) == 1 else "lines ") + ", ".join(map(str, nums[:5])) + (" and more" if len(nums) > 5 else "")
 
 

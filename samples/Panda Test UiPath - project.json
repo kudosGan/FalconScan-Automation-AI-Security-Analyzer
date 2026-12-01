@@ -1,5 +1,5 @@
 {
-  "name": "InvoiceBot",
+  "name": "Panda Test InvoiceBot",
   "description": "Processes supplier invoices (synthetic sample)",
   "main": "Main.xaml",
   "dependencies": {

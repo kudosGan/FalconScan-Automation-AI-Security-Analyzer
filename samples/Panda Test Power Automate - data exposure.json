@@ -1,7 +1,7 @@
 {
   "name": "9a8b7c6d-2222-4333-8444-555566667777",
   "properties": {
-    "displayName": "HR Case Triage (data exposure demo)",
+    "displayName": "Panda Test HR Case Triage",
     "state": "Started",
     "creator": { "userPrincipalName": "maker@contoso.com" },
     "createdTime": "2026-09-01T09:30:00Z",

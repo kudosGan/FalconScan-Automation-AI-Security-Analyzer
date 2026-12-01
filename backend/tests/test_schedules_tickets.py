@@ -17,13 +17,13 @@ import store
 import tickets
 
 SAMPLES = pathlib.Path(__file__).resolve().parents[2] / "samples"
-RISKY = json.loads((SAMPLES / "risky-flow.json").read_text(encoding="utf-8"))
-CLEAN = json.loads((SAMPLES / "clean-flow.json").read_text(encoding="utf-8"))
+RISKY = json.loads((SAMPLES / "Panda Test Power Automate - risky.json").read_text(encoding="utf-8"))
+CLEAN = json.loads((SAMPLES / "Panda Test Power Automate - clean.json").read_text(encoding="utf-8"))
 PW = "correct horse battery"
 
 
 def save_app(app_id="a1", flows=None, name="HR flows"):
-    return store.save_application({"id": app_id, "name": name, "flows": flows if flows is not None else [{"filename": "risky-flow.json", "content": RISKY}]}, "alan")
+    return store.save_application({"id": app_id, "name": name, "flows": flows if flows is not None else [{"filename": "Panda Test Power Automate - risky.json", "content": RISKY}]}, "alan")
 
 
 # ---- schedules ------------------------------------------------------------------------------------------------
@@ -88,7 +88,7 @@ def test_a_schedule_cannot_run_twice_at_once_and_a_vanished_application_is_repor
 def test_folder_schedules_stay_inside_the_scan_root(tmp_path, monkeypatch):
     root = tmp_path / "exports"
     (root / "team").mkdir(parents=True)
-    (root / "team" / "risky-flow.json").write_text(json.dumps(RISKY))
+    (root / "team" / "Panda Test Power Automate - risky.json").write_text(json.dumps(RISKY))
     (root / "team" / "notes.txt").write_text("ignored")
     outside = tmp_path / "secret"
     outside.mkdir()
@@ -102,7 +102,7 @@ def test_folder_schedules_stay_inside_the_scan_root(tmp_path, monkeypatch):
     done = scheduler.run(s["id"])
     assert done["lastStatus"].startswith("Gate failed")
     app = next(a for a in store.list_applications() if a["id"] == f"sched-{s['id']}")
-    assert [f["filename"] for f in app["flows"]] == ["risky-flow.json"] and store.list_assessments()[0]["appId"] == app["id"]
+    assert [f["filename"] for f in app["flows"]] == ["Panda Test Power Automate - risky.json"] and store.list_assessments()[0]["appId"] == app["id"]
 
 
 def test_schedule_api_roles_and_audit(monkeypatch):
@@ -159,7 +159,7 @@ def fake():
 
 
 FINDING = {"issueKey": "a1|risky|action:Call|uri", "title": "Unencrypted HTTP call", "severity": "High", "ruleId": "PA-ACT-001", "cwe": "CWE-319",
-           "owasp": "A02:2021 Cryptographic Failures", "flow": "risky-flow.json", "location": "action:Call_Partner_API", "appName": "HR flows",
+           "owasp": "A02:2021 Cryptographic Failures", "flow": "Panda Test Power Automate - risky.json", "location": "action:Call_Partner_API", "appName": "HR flows",
            "detail": "Action calls http://partner.example.com over plain HTTP.", "fix": ["Change the address to https://."]}
 
 

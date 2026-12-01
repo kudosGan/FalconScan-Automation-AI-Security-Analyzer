@@ -37,6 +37,7 @@ def zip_of(files: dict) -> bytes:
 
 RISKY = {
     "app/package.json": '{"dependencies": {"next": "14.0.0", "react": "18.0.0"}}',
+    "app/package-lock.json": "{}",
     "app/.env.local": f"API_SECRET={SECRET}\nNEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_visible_by_design\nDATABASE_URL=postgres://app:{DB_PASSWORD}@db.internal/app\n",
     "app/next.config.js": "module.exports = { productionBrowserSourceMaps: true, images: { dangerouslyAllowSVG: true } }",
     "app/components/Comment.tsx": "export default ({ html }) => <div dangerouslySetInnerHTML={{ __html: html }} />",
@@ -68,7 +69,7 @@ def test_a_react_and_next_project_is_scanned_without_libraries_or_build_output()
     paths = [f["path"] for f in doc["content"]["files"]]
     assert not [p for p in paths if "node_modules" in p or ".next/" in p]
     assert {"node_modules/", ".next/"} <= {s["file"] for s in got["skipped"]}
-    assert result["metadata"]["Framework seen"] == "Next.js" and result["metadata"]["Library vulnerabilities"] == "Not checked"
+    assert result["metadata"]["Framework seen"] == "Next.js" and result["metadata"]["Library vulnerabilities"].startswith("Not checked")
     assert not any("w3.org" in f["detail"] or "PUBLISHABLE" in f["detail"] for f in result["findings"])
 
 

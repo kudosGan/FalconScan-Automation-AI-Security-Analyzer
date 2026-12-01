@@ -71,7 +71,7 @@ export default function WebScanDialog({ apps, selectedId, canRepeat, onCancel, o
       <form className="wiz web-scan" role="dialog" aria-label="Web application scan" onSubmit={start} noValidate>
         <div className="wiz-title"><span>Web application scan</span><button type="button" onClick={onCancel} aria-label="Close">✕</button></div>
         <div className="wiz-head">
-          <h4>HTML, CSS, JavaScript, TypeScript, React and Next.js</h4>
+          <h4>HTML, CSS, JavaScript, TypeScript, React, Next.js, Node and C#/.NET</h4>
           <span className="muted">Give the source code, the site address, or both.</span>
         </div>
         <div className="wiz-body">
@@ -87,7 +87,7 @@ export default function WebScanDialog({ apps, selectedId, canRepeat, onCancel, o
 
           <fieldset className="wiz-group"><legend>Source code (optional)</legend>
             <input type="file" accept=".zip" aria-label="Source code .zip" onChange={(e) => setZip(e.target.files?.[0] ?? null)} />
-            <p className="muted">A .zip of the project folder. Libraries and build output are skipped. Typed secrets are removed before anything is saved. The code is never run.</p>
+            <p className="muted">A .zip of the project folder, including its pipeline files and lock file. Libraries and build output are skipped. Typed secrets are removed before anything is saved. The code is never run.</p>
           </fieldset>
 
           <fieldset className="wiz-group"><legend>Running site addresses (optional)</legend>

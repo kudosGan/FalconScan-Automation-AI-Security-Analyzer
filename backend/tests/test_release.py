@@ -24,13 +24,13 @@ def load(name: str) -> dict:
 
 
 def risky_results():
-    return gate.scan_items([{"file": "risky-flow.json", "content": load("risky-flow.json")}], None)
+    return gate.scan_items([{"file": "Panda Test Power Automate - risky.json", "content": load("Panda Test Power Automate - risky.json")}], None)
 
 
 # ---- solution zip -------------------------------------------------------------------------------
 
 def make_zip(xml_override: bytes | None = None) -> bytes:
-    wf = {"properties": {"connectionReferences": {}, "definition": load("risky-flow.json")["properties"]["definition"]},
+    wf = {"properties": {"connectionReferences": {}, "definition": load("Panda Test Power Automate - risky.json")["properties"]["definition"]},
           "schemaVersion": "1.0.0.0"}
     xml = ('<ImportExportXml><Workflows><Workflow WorkflowId="{1}" Name="Nightly export"><JsonFileName>/Workflows/Nightly-1234.json</JsonFileName>'
            '<StateCode>1</StateCode></Workflow></Workflows></ImportExportXml>')
@@ -64,9 +64,9 @@ def test_solution_zip_rejects_garbage_and_entity_xml():
 # ---- auto fix -----------------------------------------------------------------------------------
 
 def test_fix_applies_only_safe_fixes_and_rescan_improves():
-    original = load("risky-flow.json")
+    original = load("Panda Test Power Automate - risky.json")
     snapshot = copy.deepcopy(original)
-    out = fixer.fix_flow("risky-flow.json", original)
+    out = fixer.fix_flow("Panda Test Power Automate - risky.json", original)
     assert original == snapshot                                   # the input is never changed
     rules = {a["ruleId"] for a in out["applied"]}
     assert "PA-ACT-001" in rules and "PA-CFG-001" in rules
@@ -140,7 +140,7 @@ def test_sarif_has_rules_results_and_suppressions():
 # ---- DLP ----------------------------------------------------------------------------------------
 
 def test_dlp_policy_is_optional_and_checks_blocked_and_mixed_groups():
-    flow = normalize("d.json", load("data-exposure-flow.json"))
+    flow = normalize("d.json", load("Panda Test Power Automate - data exposure.json"))
     plain = scanner.scan_flow(copy.deepcopy(flow))
     assert not [f for f in plain["findings"] if f["ruleId"].startswith("PA-DLP")]
     names = plain["connectors"]
@@ -159,7 +159,7 @@ def test_dlp_policy_is_optional_and_checks_blocked_and_mixed_groups():
 # ---- command line -------------------------------------------------------------------------------
 
 def test_cli_exit_codes_and_outputs(tmp_path, capsys):
-    risky, clean = str(SAMPLES / "risky-flow.json"), str(SAMPLES / "clean-flow.json")
+    risky, clean = str(SAMPLES / "Panda Test Power Automate - risky.json"), str(SAMPLES / "Panda Test Power Automate - clean.json")
     assert falconscan.main([risky]) == 1
     assert "GATE FAILED" in capsys.readouterr().out
     assert falconscan.main([clean]) == 0
@@ -174,7 +174,7 @@ def test_cli_exit_codes_and_outputs(tmp_path, capsys):
     fixed = tmp_path / "fixed"
     assert falconscan.main([risky, "--format", "sarif", "--output", str(out), "--fix-dir", str(fixed)]) == 1
     assert json.loads(out.read_text())["version"] == "2.1.0"
-    assert (fixed / "risky-flow.fixed.json").exists()
+    assert (fixed / "Panda Test Power Automate - risky.fixed.json").exists()
 
 
 def test_cli_reads_solution_zip_and_skips_non_flows_in_folders(tmp_path, capsys):

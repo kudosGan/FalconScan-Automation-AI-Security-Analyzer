@@ -11,7 +11,7 @@ const platforms: { title: string; status: string; text: string }[] = [
   { title: "Model-driven apps", status: "Active", text: "Power Platform solutions: security roles, sensitive columns, auditing, form scripts, plug-in registration and environment variables." },
   { title: "UiPath", status: "Active", text: "project.json, .xaml workflows and .nupkg packages: credentials, insecure calls, logging and dependencies." },
   { title: "n8n and Make", status: "Active", text: "Workflow exports: open webhooks, hard-coded secrets, plain HTTP, disabled TLS checks, shell and code steps, SQL built from data and AI services." },
-  { title: "Web applications", status: "Basic checks", text: "HTML, CSS, JavaScript, React and Next.js code, and read-only checks of running sites: secrets, unsafe code, encryption, headers and cookies." },
+  { title: "Web applications", status: "Basic checks", text: "Web, Node and .NET code checked for secrets, risky API use, SQL injection patterns and possible backdoors, plus package and build pipeline checks and read-only checks of running sites." },
   { title: "MCP servers and AI agents", status: "Active", text: "MCP configs and agent definitions: risky tools, auto-approval, exposed secrets and unsafe prompts." },
   { title: "Automation Anywhere and Blue Prism", status: "Basic checks", text: "Exports are scanned for secrets and plain-HTTP addresses. Vendor-specific rules are not yet built." },
 ];

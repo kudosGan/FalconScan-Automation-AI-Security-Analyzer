@@ -12,7 +12,7 @@ import store
 
 SAMPLES = pathlib.Path(__file__).resolve().parents[2] / "samples"
 PW = "correct horse battery"
-RISKY = json.loads((SAMPLES / "risky-flow.json").read_text(encoding="utf-8"))
+RISKY = json.loads((SAMPLES / "Panda Test Power Automate - risky.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture
@@ -91,7 +91,7 @@ def test_logout_ends_the_session_and_stale_cookies_stop_working(secure):
 def test_role_matrix(secure, monkeypatch):
     monkeypatch.setattr(pdf, "html_to_pdf", lambda html: b"%PDF-fake")
     viewer, assessor, admin = signin("vera", "viewer"), signin("alan", "assessor"), signin("ada", "admin")
-    files = {"files": [{"filename": "risky-flow.json", "content": RISKY}]}
+    files = {"files": [{"filename": "Panda Test Power Automate - risky.json", "content": RISKY}]}
 
     assert viewer.get("/rules").status_code == 200 and viewer.get("/data/bootstrap").status_code == 200
     assert viewer.post("/report/pdf", json={"html": "<p>x</p>"}).status_code == 200            # a viewer may produce reports
@@ -144,9 +144,9 @@ def test_changing_your_own_password(secure):
 def test_data_written_by_one_user_is_seen_by_another_and_audited(secure):
     alan, vera = signin("alan", "assessor"), signin("vera", "viewer")
     app = {"id": "a1", "name": "HR flows", "description": "", "workingDir": "", "createdAt": "2026-01-01T00:00:00Z",
-           "flows": [{"filename": "risky-flow.json", "content": RISKY}]}
+           "flows": [{"filename": "Panda Test Power Automate - risky.json", "content": RISKY}]}
     assert alan.post("/data/applications", json=app).status_code == 200
-    scan = alan.post("/scan/upload", json={"files": [{"filename": "risky-flow.json", "content": RISKY}]}).json()
+    scan = alan.post("/scan/upload", json={"files": [{"filename": "Panda Test Power Automate - risky.json", "content": RISKY}]}).json()
     rec = {"id": "r1", "createdAt": "2026-01-02T00:00:00Z", "source": "upload", "appId": "a1", "appName": "HR flows", "config": "Normal scan",
            "disabled": [], "completed": False, "response": scan}
     assert alan.post("/data/assessments", json=rec).status_code == 200

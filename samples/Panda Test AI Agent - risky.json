@@ -1,5 +1,5 @@
 {
-  "name": "Support Assistant",
+  "name": "Panda Test Support Assistant",
   "model": "gpt-4o",
   "provider": "openai",
   "base_url": "http://llm-gateway.example.com/v1",
@@ -34,5 +34,5 @@
     { "type": "mcp", "server_label": "crm", "server_url": "https://crm.example.com/mcp", "require_approval": "never" }
   ],
   "permissions": ["Files.ReadWrite.All", "*"],
-  "handoffs": [{ "name": "Billing Agent", "url": "http://billing-agent.example.com/a2a" }]
+  "handoffs": [{ "name": "Panda Test Billing Agent", "url": "http://billing-agent.example.com/a2a" }]
 }

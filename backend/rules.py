@@ -12,7 +12,9 @@ OWASP_A04 = "A04:2021 Insecure Design"
 OWASP_A05 = "A05:2021 Security Misconfiguration"
 OWASP_A06 = "A06:2021 Vulnerable and Outdated Components"
 OWASP_A07 = "A07:2021 Identification and Authentication Failures"
+OWASP_A08 = "A08:2021 Software and Data Integrity Failures"
 OWASP_A09 = "A09:2021 Security Logging and Monitoring Failures"
+OWASP_A10 = "A10:2021 Server-Side Request Forgery"
 OWASP_LLM01 = "LLM01:2025 Prompt Injection"
 OWASP_LLM02 = "LLM02:2025 Sensitive Information Disclosure"
 OWASP_LLM03 = "LLM03:2025 Supply Chain"
@@ -53,6 +55,10 @@ _L = {
     "WEB-SEC-001": "08", "WEB-ENV-001": "08", "WEB-NET-001": "04", "WEB-NET-002": "04", "WEB-JS-001": "06", "WEB-JS-002": "06",
     "WEB-JS-003": "08", "WEB-JS-004": "05", "WEB-REACT-001": "06", "WEB-REACT-002": "06", "WEB-NEXT-001": "02", "WEB-NEXT-002": "05",
     "WEB-CORS-001": "05", "WEB-HTML-001": "07", "WEB-COV-001": "09",
+    "WEB-SQL-001": "06", "WEB-SQL-002": "06", "WEB-SQL-003": "06", "WEB-API-001": "08", "WEB-API-002": "04", "WEB-API-003": "02",
+    "WEB-DEP-001": "07", "WEB-DEP-002": "07", "WEB-DEP-003": "07", "WEB-DEP-004": "07", "WEB-CI-001": "07", "WEB-CI-002": "06",
+    "WEB-CI-003": "06", "WEB-CI-004": "07", "WEB-CI-005": "02",
+    "WEB-API-004": "06", "WEB-BD-001": "04", "WEB-BD-002": "06", "WEB-BD-003": "07", "WEB-BD-004": "07",
     **{f"WEB-SITE-{n:03d}": c for n, c in enumerate(
         ("04", "04", "04", "04", "04", "05", "05", "05", "05", "05", "05", "04", "05", "04", "04", "05", "08", "08", "08"), start=1)},
 }
@@ -258,6 +264,46 @@ RULES: list[dict] = [
        "A changed outside script would run unnoticed."),
     _r("WEB-COV-001", "Part of the application was not scanned", "Medium", "Web coverage", None, None,
        "Some parts could not be read or checked."),
+    _r("WEB-SQL-001", "Database query built from request input", "High", "SQL injection", "CWE-89", OWASP_A03,
+       "A caller may be able to change the query."),
+    _r("WEB-SQL-002", "Database query built by joining text", "Medium", "SQL injection", "CWE-89", OWASP_A03,
+       "Added values can change the query if a user controls them."),
+    _r("WEB-SQL-003", "Request data passed straight into a database query", "Medium", "SQL injection", "CWE-943", OWASP_A03,
+       "A caller may be able to change what the query matches."),
+    _r("WEB-API-001", "Key or token sent in the address", "Medium", "API security", "CWE-598", OWASP_A04,
+       "Addresses are logged and remembered."),
+    _r("WEB-API-002", "Sign-in token not properly checked", "High", "API security", "CWE-347", OWASP_A07,
+       "A forged or old token may be accepted."),
+    _r("WEB-API-003", "API action with no visible sign-in check", "Medium", "API security", "CWE-862", OWASP_A01,
+       "No permission check is visible in the file."),
+    _r("WEB-API-004", "Server calls an address chosen by the caller", "High", "API security", "CWE-918", OWASP_A10,
+       "The server can be used to reach internal systems."),
+    _r("WEB-BD-001", "Possible hidden sign-in or bypass", "High", "Possible backdoor", "CWE-798", OWASP_A07,
+       "A person needs to check whether this gives hidden access."),
+    _r("WEB-BD-002", "Request input run as a command or code", "High", "Possible backdoor", "CWE-94", OWASP_A03,
+       "A caller can run commands on the server."),
+    _r("WEB-BD-003", "Hidden or disguised code", "High", "Possible backdoor", "CWE-506", OWASP_A08,
+       "The code hides what it does."),
+    _r("WEB-BD-004", "Suspicious outside connection or install step", "High", "Possible backdoor", "CWE-506", OWASP_A08,
+       "Data or control may leave to an unexpected place."),
+    _r("WEB-DEP-001", "Package taken from outside the package registry", "Medium", "Supply chain", "CWE-829", OWASP_A06,
+       "The code can change without a new version."),
+    _r("WEB-DEP-002", "Package version is not fixed", "Low", "Supply chain", "CWE-1104", OWASP_A06,
+       "A newer, untested version can arrive."),
+    _r("WEB-DEP-003", "Packages downloaded without encryption", "High", "Supply chain", "CWE-319", OWASP_A08,
+       "Packages can be changed on the way."),
+    _r("WEB-DEP-004", "No lock file for packages", "Low", "Supply chain", "CWE-1357", OWASP_A08,
+       "Installs can differ from what was tested."),
+    _r("WEB-CI-001", "Pipeline uses outside code that can change", "Medium", "Build pipeline", "CWE-829", OWASP_A08,
+       "The owner of the action can change what runs."),
+    _r("WEB-CI-002", "Pipeline may run untrusted code with secrets", "High", "Build pipeline", "CWE-829", OWASP_A08,
+       "An outsider may be able to take pipeline secrets."),
+    _r("WEB-CI-003", "Untrusted text placed into a pipeline command", "High", "Build pipeline", "CWE-78", OWASP_A03,
+       "An outsider may be able to run commands."),
+    _r("WEB-CI-004", "Downloaded script run directly", "Medium", "Build pipeline", "CWE-494", OWASP_A08,
+       "Unchecked code runs."),
+    _r("WEB-CI-005", "Pipeline has permission to change everything", "Medium", "Build pipeline", "CWE-250", OWASP_A05,
+       "A bad step can change the repository."),
     _r("WEB-SITE-001", "Site is served without encryption", "High", "Live site", 'CWE-319', OWASP_A02,
        "Traffic can be read and changed."),
     _r("WEB-SITE-002", "HTTP is not redirected to HTTPS", "Medium", "Live site", 'CWE-319', OWASP_A02,

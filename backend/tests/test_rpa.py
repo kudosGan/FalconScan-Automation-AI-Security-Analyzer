@@ -34,7 +34,7 @@ def xaml(body: str, name: str = "T.xaml") -> dict:
 
 
 def project() -> dict:
-    return json.loads(sample_text("uipath-project.json"))
+    return json.loads(sample_text("Panda Test UiPath - project.json"))
 
 
 def rules_of(r: dict) -> set[str]:
@@ -53,21 +53,21 @@ def test_files_are_recognised_by_what_they_are():
     assert dispatch.kind_of(dispatch.wrap_text("e.xml", "<r/>")) is None
     # an ordinary package.json must not be mistaken for a UiPath project
     assert dispatch.kind_of({"name": "x", "main": "index.js", "dependencies": {"left-pad": "1.0.0"}}) is None
-    for other in ("risky-flow.json", "mcp-config-risky.json", "ai-agent-risky.json"):
+    for other in ("Panda Test Power Automate - risky.json", "Panda Test MCP Server - risky.json", "Panda Test AI Agent - risky.json"):
         assert rpascan.kind_of(json.loads(sample_text(other))) is None
     with pytest.raises(ValueError, match="RPA"):
         dispatch.scan_any("x.json", {"hello": "world"})
 
 
 def test_dispatch_still_scans_flows_and_agents():
-    assert dispatch.scan_any("risky-flow.json", json.loads(sample_text("risky-flow.json")))["findings"]
-    assert dispatch.scan_any("a.json", json.loads(sample_text("ai-agent-risky.json")))["metadata"]["Type"] == "AI agent"
+    assert dispatch.scan_any("Panda Test Power Automate - risky.json", json.loads(sample_text("Panda Test Power Automate - risky.json")))["findings"]
+    assert dispatch.scan_any("a.json", json.loads(sample_text("Panda Test AI Agent - risky.json")))["metadata"]["Type"] == "AI agent"
 
 
 # ---- UiPath workflow --------------------------------------------------------------------------------
 
 def test_risky_workflow_raises_the_expected_rules_and_hides_secrets():
-    r = dispatch.scan_any("uipath-Main.xaml", dispatch.wrap_text("uipath-Main.xaml", sample_text("uipath-Main.xaml")))
+    r = dispatch.scan_any("Panda Test UiPath - Main.xaml", dispatch.wrap_text("Panda Test UiPath - Main.xaml", sample_text("Panda Test UiPath - Main.xaml")))
     assert rules_of(r) == {"RPA-SEC-001", "RPA-NET-001", "RPA-CODE-001", "RPA-CODE-002", "UIP-DB-001", "UIP-LOG-001"}
     assert sum(f["ruleId"] == "RPA-SEC-001" for f in r["findings"]) == 3         # variable, assignment, connection string
     assert r["risk"] == "High" and r["metadata"]["Platform"] == "UiPath"
@@ -77,7 +77,7 @@ def test_risky_workflow_raises_the_expected_rules_and_hides_secrets():
 
 
 def test_clean_workflow_has_no_findings():
-    r = dispatch.scan_any("uipath-clean.xaml", dispatch.wrap_text("uipath-clean.xaml", sample_text("uipath-clean.xaml")))
+    r = dispatch.scan_any("Panda Test UiPath - clean.xaml", dispatch.wrap_text("Panda Test UiPath - clean.xaml", sample_text("Panda Test UiPath - clean.xaml")))
     assert r["findings"] == [] and r["risk"] == "Low"
 
 
@@ -105,8 +105,8 @@ def test_xml_with_entities_or_garbage_is_refused():
 
 
 def test_policy_can_switch_rpa_rules_off():
-    c = dispatch.wrap_text("uipath-Main.xaml", sample_text("uipath-Main.xaml"))
-    r = dispatch.scan_any("uipath-Main.xaml", c, {"disabled": ["UIP-LOG-001", "RPA-CODE-002"], "severity": {"UIP-DB-001": "High"}})
+    c = dispatch.wrap_text("Panda Test UiPath - Main.xaml", sample_text("Panda Test UiPath - Main.xaml"))
+    r = dispatch.scan_any("Panda Test UiPath - Main.xaml", c, {"disabled": ["UIP-LOG-001", "RPA-CODE-002"], "severity": {"UIP-DB-001": "High"}})
     assert not rules_of(r) & {"UIP-LOG-001", "RPA-CODE-002"}
     assert next(f for f in r["findings"] if f["ruleId"] == "UIP-DB-001")["severity"] == "High"
 
@@ -163,9 +163,9 @@ def test_plain_text_export_with_a_token_and_a_shell_command():
 # ---- fixes -------------------------------------------------------------------------------------------
 
 def test_fixer_upgrades_http_and_pins_minimum_versions_only():
-    src = dispatch.wrap_text("uipath-Main.xaml", sample_text("uipath-Main.xaml"))
+    src = dispatch.wrap_text("Panda Test UiPath - Main.xaml", sample_text("Panda Test UiPath - Main.xaml"))
     snap = copy.deepcopy(src)
-    out = fixer.fix_flow("uipath-Main.xaml", src)
+    out = fixer.fix_flow("Panda Test UiPath - Main.xaml", src)
     assert src == snap and "https://api.partner.example.com" in out["content"]["text"] and "http://api.partner" not in out["content"]["text"]
     assert out["after"]["total"] == out["before"]["total"] - 1
     assert any(s["ruleId"] == "RPA-SEC-001" for s in out["skipped"])
@@ -179,9 +179,9 @@ def test_fixer_upgrades_http_and_pins_minimum_versions_only():
 def make_package() -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
-        z.writestr("content/Main.xaml", sample_text("uipath-Main.xaml"))
-        z.writestr("content/Sub/Main.xaml", sample_text("uipath-clean.xaml"))
-        z.writestr("content/project.json", sample_text("uipath-project.json"))
+        z.writestr("content/Main.xaml", sample_text("Panda Test UiPath - Main.xaml"))
+        z.writestr("content/Sub/Main.xaml", sample_text("Panda Test UiPath - clean.xaml"))
+        z.writestr("content/project.json", sample_text("Panda Test UiPath - project.json"))
         z.writestr("lib/net45/x.dll", b"MZ\x00\x01binary")
         z.writestr("package.json", '{"name": "not uipath", "main": "i.js", "dependencies": {"a": "1"}}')
     return buf.getvalue()
@@ -196,7 +196,7 @@ def test_uipath_package_is_unpacked_into_files():
 
 def test_api_gate_sarif_and_catalog_cover_rpa_files():
     client = TestClient(main.app)
-    files = [{"filename": "uipath-Main.xaml", "content": dispatch.wrap_text("uipath-Main.xaml", sample_text("uipath-Main.xaml"))},
+    files = [{"filename": "Panda Test UiPath - Main.xaml", "content": dispatch.wrap_text("Panda Test UiPath - Main.xaml", sample_text("Panda Test UiPath - Main.xaml"))},
              {"filename": "project.json", "content": project()}]
     body = client.post("/scan/upload", json={"files": files}).json()
     assert [r["metadata"]["Type"] for r in body["results"]] == ["UiPath workflow", "UiPath project"]
@@ -207,7 +207,7 @@ def test_api_gate_sarif_and_catalog_cover_rpa_files():
     results = gate.scan_items([{"file": f["filename"], "content": f["content"]} for f in files], None)
     assert not gate.evaluate(results, {"failOn": "High"})["passed"]
     assert any(r["ruleId"] == "RPA-NET-001" for r in to_sarif(results)["runs"][0]["results"])
-    assert client.post("/fix", json={"filename": "uipath-Main.xaml", "content": files[0]["content"]}).json()["applied"]
+    assert client.post("/fix", json={"filename": "Panda Test UiPath - Main.xaml", "content": files[0]["content"]}).json()["applied"]
 
 
 def test_every_rpa_rule_has_guidance_and_is_in_the_catalog():
@@ -216,14 +216,14 @@ def test_every_rpa_rule_has_guidance_and_is_in_the_catalog():
 
 
 def test_cli_reads_xaml_projects_and_packages(tmp_path, capsys):
-    (tmp_path / "Main.xaml").write_text(sample_text("uipath-Main.xaml"), encoding="utf-8")
-    (tmp_path / "project.json").write_text(sample_text("uipath-project.json"), encoding="utf-8")
+    (tmp_path / "Main.xaml").write_text(sample_text("Panda Test UiPath - Main.xaml"), encoding="utf-8")
+    (tmp_path / "project.json").write_text(sample_text("Panda Test UiPath - project.json"), encoding="utf-8")
     assert falconscan.main([str(tmp_path)]) == 1
     out = capsys.readouterr().out
     assert "Main.xaml" in out and "project.json" in out
     clean = tmp_path / "clean"
     clean.mkdir()
-    (clean / "Clean.xaml").write_text(sample_text("uipath-clean.xaml"), encoding="utf-8")
+    (clean / "Clean.xaml").write_text(sample_text("Panda Test UiPath - clean.xaml"), encoding="utf-8")
     assert falconscan.main([str(clean)]) == 0
     pkg = tmp_path / "InvoiceBot.nupkg"
     pkg.write_bytes(make_package())
@@ -236,8 +236,8 @@ def test_cli_reads_xaml_projects_and_packages(tmp_path, capsys):
 
 def test_every_finding_is_attached_to_a_step_for_every_kind_of_file():
     """The workbench lists findings through steps, so a finding without a step would never be shown."""
-    files = {n: json.loads(sample_text(n)) for n in ("risky-flow.json", "mcp-config-risky.json", "ai-agent-risky.json", "uipath-project.json")}
-    files["uipath-Main.xaml"] = dispatch.wrap_text("uipath-Main.xaml", sample_text("uipath-Main.xaml"))
+    files = {n: json.loads(sample_text(n)) for n in ("Panda Test Power Automate - risky.json", "Panda Test MCP Server - risky.json", "Panda Test AI Agent - risky.json", "Panda Test UiPath - project.json")}
+    files["Panda Test UiPath - Main.xaml"] = dispatch.wrap_text("Panda Test UiPath - Main.xaml", sample_text("Panda Test UiPath - Main.xaml"))
     files["a.bot"] = dispatch.wrap_text("a.bot", json.dumps({"attributes": [{"name": "password", "value": {"string": "Hunter2hunter2"}}]}))
     files["p.bprelease"] = dispatch.wrap_text("p.bprelease", '<process><stage name="c" type="Code"/><stage name="a" url="http://svc.example.com/x"/></process>')
     for name, content in files.items():

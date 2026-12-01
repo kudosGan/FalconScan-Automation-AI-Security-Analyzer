@@ -34,11 +34,11 @@ def mcp(**server) -> dict:
 # ---- recognising the file ------------------------------------------------------------------------
 
 def test_files_are_recognised_without_confusing_flows_and_agents():
-    assert agentscan.kind_of(load("mcp-config-risky.json")) == "mcp"
-    assert agentscan.kind_of(load("ai-agent-risky.json")) == "agent"
+    assert agentscan.kind_of(load("Panda Test MCP Server - risky.json")) == "mcp"
+    assert agentscan.kind_of(load("Panda Test AI Agent - risky.json")) == "agent"
     assert agentscan.kind_of({"servers": {"x": {"type": "http", "url": "https://a.example.com/mcp"}}}) == "mcp"      # VS Code
     assert agentscan.kind_of({"mcp": {"servers": {"x": {"command": "node", "args": ["a.js"]}}}}) == "mcp"
-    for flow in ("risky-flow.json", "logic-apps-template.json", "Panda Test Power Automate - package manifest.json"):
+    for flow in ("Panda Test Power Automate - risky.json", "Panda Test Logic Apps - template.json", "Panda Test Power Automate - package manifest.json"):
         assert agentscan.kind_of(load(flow)) is None
     assert agentscan.kind_of({"hello": "world"}) is None
     with pytest.raises(ValueError, match="MCP"):
@@ -48,7 +48,7 @@ def test_files_are_recognised_without_confusing_flows_and_agents():
 # ---- what the samples should raise ---------------------------------------------------------------
 
 def test_risky_mcp_config_raises_the_expected_rules_and_hides_the_secret():
-    r = agentscan.scan_any("mcp-config-risky.json", load("mcp-config-risky.json"))
+    r = agentscan.scan_any("Panda Test MCP Server - risky.json", load("Panda Test MCP Server - risky.json"))
     assert {"AG-SEC-001", "AG-MCP-001", "AG-MCP-002", "AG-MCP-003", "AG-MCP-004", "AG-MCP-005", "AG-MCP-006", "AG-MCP-007", "AG-MCP-008"} <= rules_of(r)
     assert r["risk"] == "High"
     blob = json.dumps(r)
@@ -59,7 +59,7 @@ def test_risky_mcp_config_raises_the_expected_rules_and_hides_the_secret():
 
 
 def test_risky_agent_raises_the_expected_rules_and_hides_the_secret():
-    r = agentscan.scan_any("ai-agent-risky.json", load("ai-agent-risky.json"))
+    r = agentscan.scan_any("Panda Test AI Agent - risky.json", load("Panda Test AI Agent - risky.json"))
     assert {"AG-SEC-001", "AG-LLM-002", "AG-LLM-001", "AG-AGT-001", "AG-AGT-002", "AG-AGT-003", "AG-AGT-004",
             "AG-AGT-005", "AG-AGT-006", "AG-A2A-001", "AG-MCP-002"} <= rules_of(r)
     assert "sk-live-EXAMPLE" not in json.dumps(r)
@@ -68,7 +68,7 @@ def test_risky_agent_raises_the_expected_rules_and_hides_the_secret():
 
 
 def test_clean_agent_has_no_findings():
-    r = agentscan.scan_any("ai-agent-clean.json", load("ai-agent-clean.json"))
+    r = agentscan.scan_any("Panda Test AI Agent - clean.json", load("Panda Test AI Agent - clean.json"))
     assert r["findings"] == [] and r["risk"] == "Low"
 
 
@@ -122,7 +122,7 @@ def test_unconstrained_input_only_when_no_limits_are_given():
 
 
 def test_policy_can_switch_agent_rules_off_and_change_severity():
-    c = load("mcp-config-risky.json")
+    c = load("Panda Test MCP Server - risky.json")
     r = agentscan.scan_any("c.json", c, {"disabled": ["AG-MCP-003"], "severity": {"AG-MCP-008": "High"}})
     assert "AG-MCP-003" not in rules_of(r)
     assert next(f for f in r["findings"] if f["ruleId"] == "AG-MCP-008")["severity"] == "High"
@@ -131,16 +131,16 @@ def test_policy_can_switch_agent_rules_off_and_change_severity():
 def test_every_ai_rule_has_guidance_and_is_in_the_catalog():
     ids = {r["id"] for r in RULES if r["id"].startswith("AG-")}
     assert ids == set(agentscan.FIXES) == set(agentscan.ALTERNATIVES)
-    for r in agentscan.scan_any("a.json", load("ai-agent-risky.json"))["findings"] + agentscan.scan_any("m.json", load("mcp-config-risky.json"))["findings"]:
+    for r in agentscan.scan_any("a.json", load("Panda Test AI Agent - risky.json"))["findings"] + agentscan.scan_any("m.json", load("Panda Test MCP Server - risky.json"))["findings"]:
         assert r["ruleId"] in ids | {x["id"] for x in RULES} and r["fix"] and r["cwe"] and r["owasp"]
 
 
 # ---- fixes ---------------------------------------------------------------------------------------
 
 def test_fixer_applies_only_safe_changes_to_mcp_config():
-    original = load("mcp-config-risky.json")
+    original = load("Panda Test MCP Server - risky.json")
     snapshot = copy.deepcopy(original)
-    out = fixer.fix_flow("mcp-config-risky.json", original)
+    out = fixer.fix_flow("Panda Test MCP Server - risky.json", original)
     assert original == snapshot
     assert {"AG-MCP-001", "AG-MCP-007", "AG-MCP-008"} <= {a["ruleId"] for a in out["applied"]}
     servers = out["content"]["mcpServers"]
@@ -151,7 +151,7 @@ def test_fixer_applies_only_safe_changes_to_mcp_config():
 
 
 def test_fixer_tightens_agent_approval_and_urls():
-    out = fixer.fix_flow("ai-agent-risky.json", load("ai-agent-risky.json"))
+    out = fixer.fix_flow("Panda Test AI Agent - risky.json", load("Panda Test AI Agent - risky.json"))
     crm = next(t for t in out["content"]["tools"] if t.get("server_label") == "crm")
     assert crm["require_approval"] == "always"
     assert out["after"]["High"] <= out["before"]["High"] and out["after"]["total"] < out["before"]["total"]
@@ -160,32 +160,32 @@ def test_fixer_tightens_agent_approval_and_urls():
 # ---- through the rest of the app -----------------------------------------------------------------
 
 def test_gate_handles_a_mix_of_flows_and_ai_files():
-    items = [{"file": n, "content": load(n)} for n in ("risky-flow.json", "mcp-config-risky.json", "ai-agent-clean.json")]
+    items = [{"file": n, "content": load(n)} for n in ("Panda Test Power Automate - risky.json", "Panda Test MCP Server - risky.json", "Panda Test AI Agent - clean.json")]
     results = gate.scan_items(items, None)
     assert [bool(r["findings"]) for r in results] == [True, True, False] and not any(r.get("error") for r in results)
     verdict = gate.evaluate(results, {"failOn": "High"})
-    assert not verdict["passed"] and {b["file"] for b in verdict["blocking"]} == {"risky-flow.json", "mcp-config-risky.json"}
+    assert not verdict["passed"] and {b["file"] for b in verdict["blocking"]} == {"Panda Test Power Automate - risky.json", "Panda Test MCP Server - risky.json"}
     assert gate.evaluate(results[2:], {"failOn": "Low"})["passed"]
 
 
 def test_upload_endpoint_accepts_ai_files_and_catalog_lists_them():
     client = TestClient(main.app)
-    files = [{"filename": n, "content": load(n)} for n in ("mcp-config-risky.json", "ai-agent-risky.json", "risky-flow.json")]
+    files = [{"filename": n, "content": load(n)} for n in ("Panda Test MCP Server - risky.json", "Panda Test AI Agent - risky.json", "Panda Test Power Automate - risky.json")]
     body = client.post("/scan/upload", json={"files": files}).json()
-    assert [r["name"] for r in body["results"]] == ["mcp-config-risky", "Support Assistant", "Risky Demo Flow"]
+    assert [r["name"] for r in body["results"]] == ["Panda Test MCP Server - risky", "Panda Test Support Assistant", "Panda Test Risky Flow"]
     assert all(r["steps"] and r["findings"] for r in body["results"])
     assert {r["id"] for r in client.get("/rules").json()} >= {"AG-SEC-001", "AG-AGT-004", "AG-A2A-001"}
     assert next(p for p in client.get("/platforms").json() if p["id"] == "ai-agents")["status"] == "active"
-    assert client.post("/fix", json={"filename": "m.json", "content": load("mcp-config-risky.json")}).json()["applied"]
+    assert client.post("/fix", json={"filename": "m.json", "content": load("Panda Test MCP Server - risky.json")}).json()["applied"]
 
 
 def test_sarif_and_cli_cover_ai_files(tmp_path, capsys):
-    results = gate.scan_items([{"file": "a.json", "content": load("ai-agent-risky.json")}], None)
+    results = gate.scan_items([{"file": "a.json", "content": load("Panda Test AI Agent - risky.json")}], None)
     sarif = to_sarif(results)
     ids = {r["id"] for r in sarif["runs"][0]["tool"]["driver"]["rules"]}
     assert {"AG-SEC-001", "AG-AGT-004"} <= ids and any(r["ruleId"] == "AG-AGT-004" for r in sarif["runs"][0]["results"])
-    assert falconscan.main([str(SAMPLES / "mcp-config-risky.json")]) == 1
-    assert falconscan.main([str(SAMPLES / "ai-agent-clean.json")]) == 0
+    assert falconscan.main([str(SAMPLES / "Panda Test MCP Server - risky.json")]) == 1
+    assert falconscan.main([str(SAMPLES / "Panda Test AI Agent - clean.json")]) == 0
     fixed = tmp_path / "fixed"
-    assert falconscan.main([str(SAMPLES / "ai-agent-risky.json"), "--fix-dir", str(fixed)]) == 1
-    assert (fixed / "ai-agent-risky.fixed.json").exists()
+    assert falconscan.main([str(SAMPLES / "Panda Test AI Agent - risky.json"), "--fix-dir", str(fixed)]) == 1
+    assert (fixed / "Panda Test AI Agent - risky.fixed.json").exists()

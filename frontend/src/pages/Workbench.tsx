@@ -255,8 +255,8 @@ Its saved assessments stay in My Assessments.`)) return;
   };
 
   const loadSample = () => {
-    const id = addApp("Sample Flows", "", "", SAMPLE_FLOWS);
-    note("Sample application loaded."); setAppId(id); setCenterTab("properties");
+    const id = addApp("Panda Test Samples", "", "", SAMPLE_FLOWS);
+    note("Panda Test sample application loaded."); setAppId(id); setCenterTab("properties");
   };
 
   const exportAssessment = () => {
@@ -396,7 +396,7 @@ Its saved assessments stay in My Assessments.`)) return;
         { label: "Open an existing application", disabled: apps.length === 0,
           items: apps.map((a) => ({ label: a.name, onClick: () => { setAppId(a.id); goTab("properties"); } })) },
         { label: "Import a solution package (.zip)…", onClick: () => setWizard(true), hint: "Opens the new application wizard, which accepts solution .zip files" },
-        { label: "Web application (code and site address)…", onClick: () => setWebScan(true), hint: "Scans HTML, CSS, JavaScript, React and Next.js code, and checks the running site" },
+        { label: "Web application (code and site address)…", onClick: () => setWebScan(true), hint: "Scans web, Node and .NET code, and checks the running site" },
         { label: "Import from Power Platform…", onClick: () => nav(signedIn ? "/scanner" : "/connect") },
         { label: "Load sample application", onClick: loadSample },
       ] },
@@ -601,7 +601,7 @@ Its saved assessments stay in My Assessments.`)) return;
         onOpen={saaOpenReport} onDownload={saaDownload} onPdf={saaPdf} />}
       {execOpen && <SaaReportDialog title="Executive summary" systemLabel="Scope" defaultSystem="All applications" onClose={() => setExecOpen(false)}
         onOpen={(m) => openPrintable(execHtml(m))} onDownload={(m) => download("falconscan-executive-summary.html", execHtml(m), "text/html;charset=utf-8")} onPdf={execPdf} />}
-      {wizard && <NewApplicationWizard onCancel={() => setWizard(false)} onFinish={finishWizard} />}
+      {wizard && <NewApplicationWizard onCancel={() => setWizard(false)} onFinish={finishWizard} onWeb={() => { setWizard(false); setWebScan(true); }} />}
       {webScan && <WebScanDialog apps={apps} selectedId={appId} canRepeat={serverMode} onCancel={() => setWebScan(false)} onStart={startWebScan} />}
     </div>
   );

@@ -14,7 +14,7 @@ import rules
 from flowio import extract_solution
 from sarif import to_sarif
 
-SAMPLE = pathlib.Path(__file__).resolve().parents[2] / "samples" / "model-driven-risky.zip"
+SAMPLE = pathlib.Path(__file__).resolve().parents[2] / "samples" / "Panda Test Model-driven App - risky.zip"
 FAKE_SECRETS = ("Zq8mK2vXp9Lr4TnB7wYc", "Hn5tR8qWm3Kd9VxLp2Ja", "Tg6yP1sNf4Bz8QcMe7Ru")
 
 
@@ -138,7 +138,7 @@ def test_command_line_scans_the_solution_zip(tmp_path, capsys):
 
 
 def test_command_line_fix_dir_does_not_fail_on_workflow_exports(tmp_path):
-    assert falconscan.main([str(SAMPLE.parent / "n8n-risky.json"), "--fix-dir", str(tmp_path / "fixed")]) == 1
+    assert falconscan.main([str(SAMPLE.parent / "Panda Test n8n - risky.json"), "--fix-dir", str(tmp_path / "fixed")]) == 1
 
 
 def test_solution_without_model_driven_parts_adds_nothing():

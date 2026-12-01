@@ -1,4 +1,4 @@
-"""Browser applications: the project's code (HTML, CSS, JavaScript, TypeScript, React, Next.js) and the running website.
+"""Web applications: the project's code (HTML, CSS, JavaScript, TypeScript, React, Next.js, Node, C#/.NET) and the running website.
 
 Two documents are scanned:
   * "web-source": the text files of a project, made by read_project from a .zip or a folder. Typed secrets are removed when the
@@ -8,7 +8,7 @@ Two documents are scanned:
     the site again with a few read-only requests (see webfetch). It does not log in, submit forms, follow links around the site,
     or send attack input. What it reads is judged immediately and the page contents and cookie values are not stored.
 
-The checks are patterns and settings checks. They do not trace data through the program, they do not check libraries for known
+The checks are patterns and settings checks (API, SQL injection and backdoor checks are in codesec). They do not trace data through the program, they do not check libraries for known
 vulnerabilities, and having no findings does not show that an application is secure. Results use the same shape as the other
 scanners, so triage, the release gate, schedules and reports work unchanged.
 """
@@ -19,7 +19,9 @@ import zipfile
 from datetime import datetime, timezone
 from urllib.parse import urljoin, urlsplit
 
+import codesec
 import scanner
+import supplychain
 import webfetch
 from modeldriven import (JS_EVAL, JS_HTML, JS_POSTMESSAGE, JS_STORAGE, _lines, _listed, _secret_values, _strip_comments)
 from rpascan import _finish, _http_hits
@@ -29,9 +31,17 @@ ENVIRONMENTS = ("Development", "Test", "Production")
 PHASES = ("Before release", "After release", "Routine check")
 HIDDEN = "***redacted***"
 
-TEXT_FILES = re.compile(r"(?i)(\.(js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|less|vue|svelte)|(^|/)\.env(\.[\w.\-]+)?|(^|/)(next|vite)\.config\.\w+|(^|/)(package|vercel|netlify)\.json|(^|/)netlify\.toml)$")
-SKIP_DIRS = {"node_modules", ".next", ".git", "dist", "build", "out", "coverage", "vendor", ".vercel", ".cache", ".turbo", "__macosx"}
-TEST_FILE = re.compile(r"(?i)(^|/)(__tests__|__mocks__|tests?|e2e|cypress)/|\.(test|spec|stories)\.\w+$")
+TEXT_FILES = re.compile(r"(?i)(\.(js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|less|vue|svelte|cs|cshtml|sql)|(^|/)\.env(\.[\w.\-]+)?|(^|/)(next|vite)\.config\.\w+|(^|/)(package|vercel|netlify)\.json|(^|/)appsettings(\.[\w\-]+)?\.json|(^|/)(web|app)(\.\w+)?\.config|(^|/)netlify\.toml)$")
+# Build pipelines and package settings, read for the supply chain checks.
+SUPPLY_FILES = (supplychain.PIPELINE, supplychain.PACKAGE_SETTINGS, supplychain.PROJECT_FILE)
+# A secret typed into a pipeline or package settings file, which is not quoted the way program code is.
+PIPELINE_SECRET = re.compile(r"""(?im)^[ \t]*(?:-[ \t]+)?(?:ENV[ \t]+|ARG[ \t]+|export[ \t]+)?[\w.\-]{0,60}(?:password|passwd|secret|api_?key|access_?key|token|connection_?string)[\w.\-]{0,40}[ \t]*[:=][ \t]*["']?([^\s"'$<{#*|>&\[][^\s"']{7,300})""")
+NPM_TOKEN = re.compile(r"""(?i)(?:_authToken|_auth|_password|npmAuthToken)\s*[=:]\s*["']?([^\s"'$<{*]{8,300})""")
+NUGET_PASSWORD = re.compile(r"""(?i)key\s*=\s*"(?:ClearTextPassword|Password|apikey)"\s+value\s*=\s*"([^"%$]{4,300})\"""")
+# Program code in other languages is reported as not checked, so that it is never mistaken for code that passed.
+OTHER_CODE = re.compile(r"(?i)\.(py|php|phtml|java|kt|rb|go|rs|vb|fs|aspx|ascx|ashx|asmx|jsp|cfm|pl|swift|c|cpp)$")
+SKIP_DIRS = {"obj", "node_modules", ".next", ".git", "dist", "build", "out", "coverage", "vendor", ".vercel", ".cache", ".turbo", "__macosx"}
+TEST_FILE = re.compile(r"(?i)(^|/)(__tests__|__mocks__|tests?|e2e|cypress)/|\.(test|spec|stories)\.\w+$|\.tests?/|(?-i:Tests?)\.cs$")
 BUILD_DIR = re.compile(r"(?i)^(dist|build)[-_]")          # such as dist-site or build_prod
 # Words joined by dashes, such as autocomplete="current-password" or a class name, are labels rather than credentials.
 LABEL = re.compile(r"^[a-z]+(-[a-z]+)+$")
@@ -41,6 +51,11 @@ MAX_TOTAL_BYTES = 6 * 1024 * 1024
 MAX_ENTRIES = 40000
 MAX_ZIP_BYTES = 300 * 1024 * 1024
 NOTHING_READ = "No web application source was found, so nothing was scanned. This does not mean it is safe. Zip the project's source folder (build output and node_modules are skipped)."
+# A password inside a connection string, and a secret-named setting in a .NET .config file.
+CONNECTION_PASSWORD = re.compile(r"""(?i)\b(?:password|pwd|accountkey|sharedaccesskey)\s*=\s*([^;"'\n{}$<%]{4,}?)(?=\s*(?:;|["']|$))""")
+CONNECTION_LINE = re.compile(r"(?i)\b(?:server|data source|host|user id|uid|accountname|endpoint|initial catalog|database)\s*=")
+CONFIG_SETTING = re.compile(r"""(?i)\bkey\s*=\s*"[^"]*(?:password|secret|api_?key|token)[^"]*"\s+value\s*=\s*"([^"]{6,})\"""")
+SETTINGS_FILE = (".cs", ".cshtml", ".config", ".json", ".sql")
 
 # ---- code rules ---------------------------------------------------------------------------------------------------------
 REACT_HTML = re.compile(r"dangerouslySetInnerHTML\s*[=:]\s*\{")
@@ -68,6 +83,7 @@ NEXT_SETTINGS = (
 SCRIPT_TAG = re.compile(r"<script\b[^>]*>", re.I | re.S)
 ATTR = re.compile(r"""\b([a-zA-Z\-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.S)
 URL_IN_TEXT = re.compile(r"""\bhttp://[^\s"'<>\]\)]+""", re.I)
+OUTSIDE_HOST = re.compile(r"""\b(?:https?|wss?)://([A-Za-z0-9][A-Za-z0-9\-]{0,62}(?:\.[A-Za-z0-9\-]{1,63}){1,8})""")
 # Addresses that only name a format or a licence; they are never fetched.
 NAME_ONLY_HOSTS = ("w3.org", "schemas.microsoft.com", "schemas.xmlsoap.org", "schemas.openxmlformats.org", "json-schema.org", "purl.org",
                    "apache.org", "example.com", "example.org", "reactjs.org", "xmlns.com", "ns.adobe.com", "sitemaps.org", "ogp.me")
@@ -100,6 +116,16 @@ def _find_secrets(path: str, text: str) -> list[str]:
     found = [s for _, s in _secret_values(text)] + [m.group(1) for m in URL_PASSWORD.finditer(text) if not re.search(r"[$<{]|^\*+$", m.group(1))]
     found = [s for s in found if not LABEL.match(s)]
     base = path.rsplit("/", 1)[-1].lower()
+    if supplychain.PIPELINE.search(path):
+        found += [m.group(1) for m in PIPELINE_SECRET.finditer(text) if not re.match(r"(?i)(changeme|your[-_ ]|x{3,}|example|placeholder|todo|true|false|/run/secrets)", m.group(1))]
+    if supplychain.PACKAGE_SETTINGS.search(path):
+        found += [m.group(1) for rx in (NPM_TOKEN, NUGET_PASSWORD) for m in rx.finditer(text)]
+    if base.endswith(SETTINGS_FILE):
+        for line in text.split("\n"):
+            if CONNECTION_LINE.search(line):
+                found += [m.group(1) for m in CONNECTION_PASSWORD.finditer(line) if not re.match(r"\*+$", m.group(1))]
+        if base.endswith(".config"):
+            found += [m.group(1) for m in CONFIG_SETTING.finditer(text) if not re.search(r"^(\$|\{|<|#|changeme|your[-_ ])", m.group(1), re.I)]
     if base.startswith(".env"):
         for line in text.split("\n"):
             m = ENV_LINE.match(line)
@@ -110,6 +136,17 @@ def _find_secrets(path: str, text: str) -> list[str]:
                     and not (PUBLIC_VAR.match(name) and PUBLIC_BY_DESIGN.search(name)) and not (name.endswith(("_URL", "_URI")) and "@" not in value):
                 found.append(value)
     return found
+
+
+def _hide_sign_in_passwords(text: str) -> tuple[str, list[int]]:
+    """Passwords written into a comparison, such as a hidden sign-in. Each is replaced where it stands, so that even a short
+    one is not stored, without blanking the same letters elsewhere in the file."""
+    spans = sorted({m.span("v") for rx in (codesec.FIXED_LOGIN, codesec.FIXED_LOGIN_REVERSED) for m in rx.finditer(text)
+                    if m.group("v") != HIDDEN and m.group("v").lower() not in codesec.NOT_A_PASSWORD and not LABEL.match(m.group("v"))})
+    lines = {text.count("\n", 0, start) + 1 for start, _ in spans}
+    for start, end in reversed(spans):
+        text = text[:start] + HIDDEN + text[end:]
+    return text, sorted(lines)
 
 
 def _hide(text: str, secrets: list[str]) -> tuple[str, list[int]]:
@@ -127,16 +164,28 @@ def _skipped(folder: str) -> bool:
     return folder.lower() in SKIP_DIRS or bool(BUILD_DIR.match(folder))
 
 
+def _net_output(parts: list[str]) -> str | None:
+    """.NET build output (bin/Debug, bin/Release). A plain "bin" folder can hold source, so it is still read."""
+    return next((f"bin/{b}" for a, b in zip(parts, parts[1:]) if a.lower() == "bin" and b.lower() in ("debug", "release")), None)
+
+
 def _build(name: str, entries) -> dict:
     """entries: [(path, size, read)] -> {"flows", "skipped", "warning"?} in the shape of a solution .zip read."""
     files, unread, skipped_dirs, total = [], [], set(), 0
+    entries = list(entries)
+    locks = sorted({path.rsplit("/", 1)[0] + "/" if "/" in path else "" for path, _, _ in entries
+                    if path.rsplit("/", 1)[-1].lower() in supplychain.LOCK_FILES and not any(_skipped(p) for p in path.split("/")[:-1])})
     for path, size, read in sorted(entries, key=lambda e: e[0]):
         parts = path.split("/")
-        left_out = next((p for p in parts[:-1] if _skipped(p)), None)
+        left_out = next((p for p in parts[:-1] if _skipped(p)), None) or _net_output(parts[:-1])
         if left_out:
             skipped_dirs.add(left_out)
             continue
-        if not TEXT_FILES.search(path):
+        if not TEXT_FILES.search(path) and not any(rx.search(path) for rx in SUPPLY_FILES):
+            if OTHER_CODE.search(path):
+                unread.append({"path": path, "reason": "this programming language is not checked"})
+            continue
+        if path.rsplit("/", 1)[-1].lower() in supplychain.LOCK_FILES:
             continue
         if size > MAX_FILE_BYTES:
             unread.append({"path": path, "reason": "file is larger than the limit"})
@@ -151,14 +200,16 @@ def _build(name: str, entries) -> dict:
             raise ValueError(f"The project has too much source to scan in one go (limit {MAX_FILES} files, {MAX_TOTAL_BYTES // (1024 * 1024)} MB). "
                              "Nothing was scanned. Zip one application or folder at a time.")
         clean, secret_lines = _hide(text, _find_secrets(path, text))
+        clean, sign_in_lines = _hide_sign_in_passwords(clean)
+        secret_lines = sorted(set(secret_lines) | set(sign_in_lines))
         files.append({"path": path, "text": clean, **({"secretLines": secret_lines} if secret_lines else {})})
     notes = [{"file": u["path"], "reason": u["reason"]} for u in unread]
     notes += [{"file": f"{d}/", "reason": "libraries or build output, not scanned"} for d in sorted(skipped_dirs)]
-    code = [f for f in files if not f["path"].lower().endswith(".json")]
+    code = [f for f in files if not f["path"].lower().endswith((".json", ".config", ".npmrc", ".yarnrc", ".props", ".csproj", ".fsproj", ".vbproj"))]
     if not code:
         return {"flows": [], "skipped": notes, "warning": NOTHING_READ}
     safe = re.sub(r"[^\w .()\-]+", "_", name).strip(" .")[:80] or "web app"
-    doc = {"format": CODE_FORMAT, "name": safe, "files": files, "unread": unread, "skippedFolders": sorted(skipped_dirs)}
+    doc = {"format": CODE_FORMAT, "name": safe, "files": files, "unread": unread, "skippedFolders": sorted(skipped_dirs), "lockFolders": locks}
     return {"flows": [{"filename": f"{safe} - web code.json", "content": doc}], "skipped": notes}
 
 
@@ -202,7 +253,7 @@ def _step(sid: str, name: str, typ: str, shown: dict) -> dict:
     return {"id": sid, "kind": "action", "name": name, "type": typ, "path": name, "depth": 0, "connector": None, "connection": None, "json": shown}
 
 
-def _scan_file(path: str, f: dict, add, sid: str, jp: list) -> None:
+def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None = None) -> None:
     low = path.lower()
     base = low.rsplit("/", 1)[-1]
     text = f.get("text") or ""
@@ -211,8 +262,24 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list) -> None:
         nums = f["secretLines"]
         add("High", "WEB-SEC-001", "Hard-coded secret in application code",
             f"{label} holds a literal credential (line{'s' if len(nums) > 1 else ''} {', '.join(map(str, nums[:5]))}). The value was removed before the file was saved.", sid, jp)
-    if TEST_FILE.search(path) or re.search(r"\.min\.(js|css)$", low) or base == "package.json":
+    if TEST_FILE.search(path) or re.search(r"\.min\.(js|css)$", low):
         return                          # tests and bundled library code are checked for secrets only
+    if base == "package.json":
+        codesec.check_package(label, text, add, sid, jp)
+        folder = path[:len(path) - len(base)]
+        # Documents saved before lock files were recorded say nothing about them, so nothing is claimed.
+        supplychain.check_package_json(label, text, locks is None or any(folder.startswith(d) for d in locks), add, sid, jp)
+        return
+    if supplychain.PIPELINE.search(path):
+        commented = "\n".join("" if ln.lstrip().startswith("#") else ln for ln in text.split("\n"))
+        supplychain.check_pipeline(label, commented, add, sid, jp)
+        return
+    if supplychain.PACKAGE_SETTINGS.search(path):
+        supplychain.check_package_settings(label, "\n".join("" if ln.lstrip().startswith(("#", ";")) else ln for ln in text.split("\n")), add, sid, jp)
+        return
+    if supplychain.PROJECT_FILE.search(path):
+        supplychain.check_project_file(label, re.sub(r"<!--.*?-->", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S), add, sid, jp)
+        return
     if low.endswith((".html", ".htm", ".vue", ".svelte")):
         code = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
     elif base.startswith(".env") or base.endswith(".toml"):
@@ -232,6 +299,20 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list) -> None:
         add("Medium", "WEB-NET-001", "Unencrypted HTTP address", f"{label} uses http:// for: {_listed(hosts)}.", sid, jp)
     if base.startswith(".env"):
         return
+    if low.endswith(".sql"):
+        codesec.check_sql_file(label, text, add, sid, jp)
+        return
+    if low.endswith(codesec.CSHARP):
+        codesec.check(path, code, text, add, sid, jp)
+        return
+    if low.endswith(".config") or (low.endswith(".json") and base.startswith("appsettings")):
+        trusted = [m.start() for m in codesec.NET_TRUST_CERT.finditer(text)]
+        if trusted:
+            add("Medium", "WEB-NET-002", "TLS certificate checking disabled",
+                f"{label} accepts any certificate from the database server ({_lines(text, trusted)}).", sid, jp)
+        return
+    if not low.endswith((".css", ".scss", ".less", ".json", ".toml")):
+        codesec.check(path, code, text, add, sid, jp)
 
     checks = [(TLS_OFF, "WEB-NET-002", "High", "TLS certificate checking disabled", "turns off certificate checking")]
     if not low.endswith((".css", ".scss", ".less", ".json", ".toml")):
@@ -284,20 +365,24 @@ def _scan_code(filename: str, content: dict, add) -> tuple[str, str, str, list, 
         lines = f["text"].split("\n")
         steps.append(_step(sid, path, "Source file", {"path": path, "lines": [ln[:400] for ln in lines[:300]],
                                                       **({"note": f"first 300 of {len(lines)} lines shown"} if len(lines) > 300 else {})}))
-        _scan_file(path, f, add, sid, ["files", path])
+        _scan_file(path, f, add, sid, ["files", path], content.get("lockFolders"))
     unread = [u for u in content.get("unread") or [] if isinstance(u, dict)]
     if unread:
         add("Medium", "WEB-COV-001", "Part of the application was not scanned",
             f"{len(unread)} file(s) were not read: {_listed([str(u.get('path')) for u in unread])}.", "flow", ["unread"])
     framework = "Next.js" if any(n.startswith("next.config.") for n in names) else None
+    if any(n.endswith(codesec.CSHARP) for n in names):
+        framework = f"{framework} and .NET" if framework else ".NET"
     for f in files:
         if str(f.get("path", "")).lower().endswith("package.json"):
             if re.search(r'"next"\s*:', f["text"]):
                 framework = "Next.js"
             elif re.search(r'"react"\s*:', f["text"]) and not framework:
                 framework = "React"
-    md = {"Files scanned": len(files), "Files not read": len(unread) or None, "Framework seen": framework,
-          "Folders left out": ", ".join(content.get("skippedFolders") or []) or None, "Library vulnerabilities": "Not checked"}
+    services = sorted({h for f in files if not TEST_FILE.search(str(f.get("path", ""))) for h in OUTSIDE_HOST.findall(f["text"])
+                       if not any(h.lower() == x or h.lower().endswith("." + x) for x in NAME_ONLY_HOSTS)})
+    md = {"Outside addresses named in the files": _listed(services, 20) or None, "Files scanned": len(files), "Files not read": len(unread) or None, "Framework seen": framework,
+          "Folders left out": ", ".join(content.get("skippedFolders") or []) or None, "Library vulnerabilities": "Not checked (no online lookup)"}
     return name, "Web application", "Source code", steps, md
 
 
@@ -561,7 +646,11 @@ FIXES = {
     "WEB-SITE-018": ["Turn off public source maps in the production build, or upload them only to your error monitoring service."],
     "WEB-SITE-019": ["Block access to the file or folder now and remove it from the published site.", "Change any secret it held."],
 }
+FIXES.update(codesec.FIXES)
+FIXES.update(supplychain.FIXES)
 scanner.FIXES.update(FIXES)
+scanner.EXAMPLES.update(codesec.EXAMPLES)
+scanner.EXAMPLES.update(supplychain.EXAMPLES)
 scanner.EXAMPLES.update({
     "WEB-REACT-001": {"before": "<div dangerouslySetInnerHTML={{ __html: comment }} />", "after": "<div>{comment}</div>"},
     "WEB-ENV-001": {"before": "NEXT_PUBLIC_API_SECRET=...", "after": "API_SECRET=...   # read only in server code"},
@@ -602,5 +691,7 @@ _ALT = {
     "WEB-SITE-017": ("Use short-lived tokens", "Issue a limited, short-lived token to a signed-in user from the server."),
     "WEB-SITE-018": ("Limit access", "Serve source maps only to your own network or monitoring service."),
     "WEB-SITE-019": ("Publish only built files", "Deploy a build output folder, never the project folder."),
+    **codesec.ALTERNATIVES,
+    **supplychain.ALTERNATIVES,
 }
 scanner.ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in _ALT.items()})
