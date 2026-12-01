@@ -108,3 +108,26 @@ export type Bootstrap = {
 /** Related controls per framework, as control numbers. Indicative mappings, not a compliance result. */
 export type FrameworkKey = "nist" | "iso" | "soc2" | "cis";
 export type Controls = Record<FrameworkKey, string[]>;
+
+// ---- questionnaires ----
+export type QType = "text" | "longtext" | "choice" | "multi" | "yesno" | "date";
+export type Question = {
+  id: string; label: string; type: QType; required: boolean; options?: string[]; help?: string; hidden?: boolean; types?: string[];
+  showIf?: { q: string; has?: string[]; not?: string[]; notEmpty?: boolean };
+};
+export type QSection = { id: string; title: string; intro: string; questions: Question[] };
+export type QDefinition = { format: string; version: number; id: string; revision: number; name: string; description: string; base: string; builtin: boolean; fixed: Record<string, string[]>; sections: QSection[] };
+export type QTemplate = { id: string; name: string; description: string; builtin: boolean };
+export type QAnswers = Record<string, string | string[]>;
+export type QState = {
+  appId: string; status: string; definition: QDefinition; answers: QAnswers; digest: string; complete: boolean; missing: { id: string; label: string }[];
+  visible: string[]; sentAt: string | null; receivedAt: string | null; updatedAt: string; updatedBy: string; override: { reason: string; by: string; at: string } | null;
+};
+export type QPlan = {
+  appId: string; complete: boolean; missing: { id: string; label: string }[]; override: { reason: string; by: string; at: string } | null;
+  scans: { id: string; title: string; ready: boolean; why: string }[]; warnings: string[]; note: string;
+  webScan: { name: string | null; urls: Record<string, string>; timing: string; librariesAllowed: boolean } | null;
+  saa: { system: string | null; organization: string | null; authorizingOfficial: string | null; purpose: string }; frameworks: string[];
+};
+export type QStatus = { requiredForAll: boolean; apps: Record<string, { status: string; complete: boolean; missing: number; overridden: boolean; template: string; reason: string | null }> };
+export type QReport = { template: string; status: string; receivedAt: string | null; sections: { title: string; items: { q: string; a: string }[] }[]; assumptions: string[] };

@@ -14,17 +14,20 @@ type Props = {
   systemLabel?: string;
   /** Show the report type and "High findings only" choices (the SA&A report only). */
   withScope?: boolean;
+  /** Details from the client's questionnaire. */
+  prefill?: Partial<SaaMeta>;
 };
 
 const KEY = "falconscan.saa";
 const load = (): Partial<SaaMeta> => { try { return JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { return {}; } };
 
 /** Who the report is for. The people and organization are remembered; the system name follows the assessment. */
-export default function SaaReportDialog({ defaultSystem, onOpen, onDownload, onPdf, onClose, title = "SA&A assessment report", systemLabel = "System / application", withScope = false }: Props) {
+export default function SaaReportDialog({ defaultSystem, onOpen, onDownload, onPdf, onClose, title = "SA&A assessment report", systemLabel = "System / application", withScope = false, prefill }: Props) {
   const saved = load();
   const [m, setM] = useState<SaaMeta>({
-    system: defaultSystem, organization: saved.organization ?? "", assessor: saved.assessor ?? "",
-    authorizingOfficial: saved.authorizingOfficial ?? "", purpose: "", detail: "full", highOnly: true, frameworks: ["nist"],
+    system: prefill?.system || defaultSystem, organization: prefill?.organization || (saved.organization ?? ""), assessor: saved.assessor ?? "",
+    authorizingOfficial: prefill?.authorizingOfficial || (saved.authorizingOfficial ?? ""), purpose: prefill?.purpose ?? "", detail: "full", highOnly: true,
+    frameworks: prefill?.frameworks?.length ? prefill.frameworks : ["nist"],
   });
   const set = (k: keyof SaaMeta) => (e: { target: { value: string } }) => setM((c) => ({ ...c, [k]: e.target.value }));
   const remember = () => {
@@ -38,7 +41,7 @@ export default function SaaReportDialog({ defaultSystem, onOpen, onDownload, onP
       <div className="saa" role="dialog" aria-label={title}>
         <div className="wiz-title"><span>{title}</span><button onClick={onClose} aria-label="Close">✕</button></div>
         <div className="saa-body">
-          <p className="saa-note">Built from your assessments and triage decisions. Fields left blank print as "Not stated".</p>
+          <p className="saa-note">Built from your assessments and triage decisions. Fields left blank print as "Not stated".{prefill?.organization || prefill?.authorizingOfficial ? " System, organisation, authorizing official, purpose and frameworks were filled in from the client's questionnaire: check them." : ""}</p>
           <label>{systemLabel}<input value={m.system} onChange={set("system")} /></label>
           <label>Organization<input value={m.organization} onChange={set("organization")} /></label>
           <label>Assessor<input value={m.assessor} onChange={set("assessor")} /></label>

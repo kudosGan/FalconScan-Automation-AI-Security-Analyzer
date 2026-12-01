@@ -1,6 +1,6 @@
 import { logoSrc } from "./logoData";
 import { notScannedHtml } from "./report";
-import type { FrameworkKey, IssueState, Rule, ScanRecord } from "../types";
+import type { FrameworkKey, IssueState, QReport, Rule, ScanRecord } from "../types";
 import type { FindingRow } from "./findingRows";
 import type { Diff } from "./compare";
 import { FRAMEWORKS, controlRows, controlText } from "./controls";
@@ -16,6 +16,16 @@ export type SaaMeta = { system: string; organization: string; assessor: string; 
 type IssueOf = (row: FindingRow) => IssueState;
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+/** The client's questionnaire as scope and assumptions. A summary attestation carries only the assumptions. */
+function questionnaireHtml(qa: QReport | null, assumptionsOnly: boolean): string {
+  if (!qa) return "";
+  const list = `<h3>Assumptions</h3><ul>${qa.assumptions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>`;
+  if (assumptionsOnly || qa.sections.length === 0) return `<h3>Application questionnaire</h3>${list}`;
+  const when = qa.receivedAt ? ` Answers received ${esc(new Date(qa.receivedAt).toLocaleDateString())}.` : "";
+  return `<h3>Application questionnaire (scope and assumptions)</h3><p>Answers given by the client in the "${esc(qa.template)}" questionnaire.${when} Falcon Scan has not verified them.</p>`
+    + qa.sections.map((s) => `<h4>${esc(s.title)}</h4><table>${s.items.map((i) => `<tr><td style="width:42%">${esc(i.q)}</td><td>${esc(i.a)}</td></tr>`).join("")}</table>`).join("") + list;
+}
+
 const LCNC_TITLES: Record<string, string> = {
   "LCNC-SEC-01": "Account Impersonation", "LCNC-SEC-02": "Authorization Misuse", "LCNC-SEC-03": "Data Leakage and Unexpected Consequences",
   "LCNC-SEC-04": "Authentication and Secure Communication Failures", "LCNC-SEC-05": "Security Misconfiguration",
@@ -45,7 +55,7 @@ export function toPoamCsv(record: ScanRecord, rows: FindingRow[], issueOf: Issue
   return "﻿" + [head.map(q).join(","), ...lines].join("\r\n");   // BOM so Excel reads UTF-8
 }
 
-export function toSaaHtml(record: ScanRecord, rows: FindingRow[], issueOf: IssueOf, diff: Diff | null, meta: SaaMeta, rules: Rule[] = []): string {
+export function toSaaHtml(record: ScanRecord, rows: FindingRow[], issueOf: IssueOf, diff: Diff | null, meta: SaaMeta, rules: Rule[] = [], qa: QReport | null = null): string {
   const lcncOf = new Map(rules.map((r) => [r.id, r]));
   rows = rows.map((r) => ({ ...r, lcnc: r.lcnc || lcncOf.get(r.ruleId)?.lcnc || "", controls: r.controls ?? lcncOf.get(r.ruleId)?.controls }));
   const frameworks = FRAMEWORKS.filter((f) => meta.frameworks?.includes(f.key));
@@ -156,6 +166,7 @@ ${diff ? `<p>Compared with the previous assessment of this application: <b>${dif
 <p><b>In scope:</b> ${scanned.length} definition(s) supplied for ${esc(system)} (web application code or live sites, Power Automate cloud flows, model-driven solution components, n8n or Make exports, MCP server configurations, AI agent definitions or RPA files from UiPath, Automation Anywhere or Blue Prism), listed below. <b>Method:</b> static analysis of each trigger, action, connection reference and expression, and for AI files each MCP server, tool, permission and instruction text, against the enabled Falcon Scan rules${off.length ? ` (${off.length} switched off in this configuration: ${esc(off.join(", "))})` : " (none switched off)"}. Uploaded files were not executed and no run history was read.${
     results.some((f) => String(f.metadata?.["Type"] ?? "").startsWith("Live site")) ? " Running websites were checked with read-only requests, without signing in, submitting forms or sending attack input." : ""}</p>
 <p><b>Not covered:</b> runtime behaviour, run history and live model behaviour; tenant settings such as data loss prevention policies, sharing and licensing; the identity and permissions of each connection; network and infrastructure controls; and any automation not supplied for this assessment. Findings reflect the exported definitions at the assessment date only.</p>
+${questionnaireHtml(qa, meta.detail === "summary")}
 <h3>Flows assessed</h3>
 <table><tr><th>Flow</th><th>Type</th><th>State</th><th>Owner</th><th>Triggers / actions</th><th>Connectors</th><th>Risk</th><th>Findings</th></tr>${flowRows}</table>
 

@@ -1,5 +1,5 @@
 import type {
-  AccountState, AdminUser, AuditEntry, AuditVerify, Bootstrap, DirectoryInfo, Env, Flow, FlowResult, FixResult, PentestConfig, PentestRun, IssueState, LoginInfo, Policy, Role, Rule, ScanRecord,
+  AccountState, AdminUser, AuditEntry, AuditVerify, Bootstrap, DirectoryInfo, Env, Flow, FlowResult, FixResult, PentestConfig, PentestRun, QDefinition, QPlan, QReport, QState, QStatus, QTemplate, IssueState, LoginInfo, Policy, Role, Rule, ScanRecord,
   ScanResponse, Schedule, SchedulesResponse, SessionUser, SolutionFlows, TicketConfig, TicketLink,
 } from "../types";
 
@@ -78,6 +78,25 @@ export const api = {
   appAccess: (appId: string) => request<{ principals: string[] }>(`/admin/access/${encodeURIComponent(appId)}`),
   setAppAccess: (appId: string, principals: string[]) => request<{ principals: string[] }>(`/admin/access/${encodeURIComponent(appId)}`, { method: "PUT", ...json({ principals }) }),
   reportEvent: (report: string, appId: string, assessmentId: string) => request<unknown>("/data/report-events", { method: "POST", ...json({ report, appId, assessmentId }) }),
+  questionnaireTemplates: () => request<QTemplate[]>("/questionnaire/templates"),
+  questionnaireTemplate: (id: string) => request<QDefinition>(`/questionnaire/templates/${encodeURIComponent(id)}`),
+  questionnaireSave: (id: string, def: unknown) => request<QDefinition>(`/questionnaire/custom/${encodeURIComponent(id)}`, { method: "PUT", ...json(def) }),
+  questionnaireImportFile: (def: unknown) => request<QDefinition>("/questionnaire/custom-import", { method: "POST", ...json(def) }),
+  questionnaireForm: async (templateId: string, application: string): Promise<Blob> => {
+    const r = await fetch("/api/questionnaire/client-form", withCsrf({ method: "POST", ...json({ templateId, application }) }));
+    if (!r.ok) throw await failure(r);
+    return r.blob();
+  },
+  questionnaireStatus: () => request<QStatus>("/questionnaire/status"),
+  questionnaireApp: (appId: string) => request<{ questionnaire: QState | null; blocked: string | null }>(`/questionnaire/app/${encodeURIComponent(appId)}`),
+  questionnaireSend: (appId: string, templateId: string) => request<QState>(`/questionnaire/app/${encodeURIComponent(appId)}`, { method: "PUT", ...json({ templateId }) }),
+  questionnaireImport: (appId: string, file: unknown) => request<{ questionnaire: QState; notes: string[] }>(`/questionnaire/app/${encodeURIComponent(appId)}/answers`, { method: "POST", ...json(file) }),
+  questionnaireEdit: (appId: string, answers: unknown) => request<{ questionnaire: QState; notes: string[] }>(`/questionnaire/app/${encodeURIComponent(appId)}/answers`, { method: "PATCH", ...json({ answers }) }),
+  questionnairePlan: (appId: string) => request<QPlan>(`/questionnaire/app/${encodeURIComponent(appId)}/plan`),
+  questionnaireReport: (appId: string) => request<QReport>(`/questionnaire/app/${encodeURIComponent(appId)}/report`),
+  questionnaireOverride: (appId: string, reason: string) => request<QState>(`/admin/questionnaire/override/${encodeURIComponent(appId)}`, { method: "PUT", ...json({ reason }) }),
+  questionnaireClearOverride: (appId: string) => request<QState>(`/admin/questionnaire/override/${encodeURIComponent(appId)}`, { method: "DELETE" }),
+  questionnairePolicy: (requiredForAll: boolean) => request<{ requiredForAll: boolean }>("/admin/questionnaire/policy", { method: "PUT", ...json({ requiredForAll }) }),
   pentestConfig: () => request<PentestConfig>("/pentest/config"),
   pentestToken: (url: string) => request<{ token: string; address: string }>(`/pentest/token?url=${encodeURIComponent(url)}`),
   pentestRun: (run: PentestRun) => request<{ result: FlowResult }>("/pentest/run", { method: "POST", ...json(run) }),

@@ -27,6 +27,28 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TEXT NOT NULL,
   last_login TEXT
 );
+CREATE TABLE IF NOT EXISTS questionnaires (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  definition_json TEXT NOT NULL,
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS app_questionnaire (
+  app_id TEXT PRIMARY KEY,
+  definition_json TEXT NOT NULL,
+  answers_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'sent',
+  sent_at TEXT,
+  received_at TEXT,
+  updated_at TEXT NOT NULL,
+  updated_by TEXT NOT NULL DEFAULT '',
+  override_reason TEXT,
+  override_by TEXT,
+  override_at TEXT
+);
 CREATE TABLE IF NOT EXISTS app_access (
   app_id TEXT NOT NULL,
   principal TEXT NOT NULL,

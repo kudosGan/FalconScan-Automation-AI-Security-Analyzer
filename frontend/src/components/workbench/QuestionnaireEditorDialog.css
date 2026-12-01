@@ -1,0 +1,13 @@
+.wiz.editor-q { width:860px; max-width:calc(100vw - 24px); max-height:calc(100vh - 24px); display:flex; flex-direction:column; }
+.editor-q .wiz-body { overflow-y:auto; }
+.editor-q .eq-section { margin-bottom:10px; }
+.editor-q .eq-row { display:flex; gap:5px; align-items:center; margin:3px 0; }
+.editor-q .eq-row input[type=text], .editor-q .eq-row input:not([type]), .editor-q .eq-row input:not([type=checkbox]) { flex:1; min-width:0; padding:3px 6px; border:1px solid #888; font-size:12px; }
+.editor-q .eq-row select { font-size:12px; }
+.editor-q .eq-row button { font-size:11px; padding:2px 6px; }
+.editor-q .eq-q { border-top:1px dashed #ccd; padding:3px 0 5px; }
+.editor-q .eq-q.hidden { opacity:.6; }
+.editor-q .eq-q textarea { width:100%; box-sizing:border-box; font:12px inherit; padding:3px 6px; border:1px solid #888; margin:2px 0; }
+.editor-q .eq-help { width:100%; box-sizing:border-box; padding:2px 6px; border:1px solid #bbb; font-size:11px; }
+.editor-q .eq-req { font-size:12px; white-space:nowrap; }
+.editor-q .eq-core { font-size:11px; background:#e8f6fd; border:1px solid #b6e3f7; border-radius:8px; padding:0 7px; }

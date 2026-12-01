@@ -1,0 +1,13 @@
+.wiz.review-q { width:820px; max-width:calc(100vw - 24px); max-height:calc(100vh - 24px); display:flex; flex-direction:column; }
+.review-q .wiz-body { overflow-y:auto; }
+.review-q .rq-fields { max-height:300px; overflow-y:auto; border:1px solid #ccd; padding:4px 10px; margin:6px 0; background:#fff; }
+.review-q .rq-missing { margin:4px 0; padding-left:18px; color:#b42318; font-size:12px; }
+.review-q .rq-scans { list-style:none; padding:0; margin:4px 0; font-size:12px; }
+.review-q .rq-scans li { padding:3px 6px; margin:3px 0; border-left:4px solid #1c8ec4; background:#f3f9fd; }
+.review-q .rq-scans li.wait { border-left-color:#e0a800; background:#fff8db; }
+.review-q .rq-warn { margin:4px 0; padding-left:18px; font-size:12px; }
+.review-q .rq-actions { margin-top:6px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.review-q .rq-ok { color:#05603a; font-weight:600; margin:2px 0; }
+.review-q .rq-block { color:#912018; margin:2px 0; font-size:12px; }
+.review-q textarea { width:100%; box-sizing:border-box; padding:4px 6px; border:1px solid #888; font:12px inherit; margin:4px 0; }
+.review-q .file-warning.ok { background:#e8f8ee; border-color:#6bc58a; }

@@ -1,0 +1,7 @@
+.qf h4 { margin:14px 0 4px; border-bottom:2px solid var(--cyan, #1c8ec4); padding-bottom:2px; }
+.qf-q { border:0; padding:0; margin:0 0 10px; min-width:0; }
+.qf-q > label, .qf-q > legend { font-weight:600; display:block; padding:0; }
+.qf-q input[type=text], .qf-q input[type=date], .qf-q textarea { width:100%; max-width:640px; box-sizing:border-box; padding:3px 6px; border:1px solid #888; font:inherit; font-size:12px; }
+.qf-help { color:#667; font-size:11px; margin:1px 0 3px; }
+.qf-opt { display:block; font-weight:400; font-size:12px; margin:1px 0; }
+.qf-req { color:#b42318; }

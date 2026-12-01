@@ -20,6 +20,7 @@ import audit
 import db
 import directory
 import githublogin
+import questionnaire
 import scheduler
 import store
 import tickets
@@ -317,6 +318,180 @@ def admin_set_access(app_id: str, request: Request, body: dict = Body(...)):
     return {"principals": after}
 
 
+# ---- questionnaires ----------------------------------------------------------------------------------------
+qa = APIRouter(tags=["questionnaire"])
+
+
+def _template(template_id: str) -> dict:
+    try:
+        return questionnaire.get_definition(template_id)
+    except KeyError:
+        raise HTTPException(404, "No such questionnaire.")
+
+
+def _qlog(request: Request, action: str, target: str, detail: dict | None = None) -> None:
+    u = me(request)
+    audit.log(u["username"], action, target[:200], detail, client_ip(request), u["role"])      # counts and names only, never answers
+
+
+@qa.get("/questionnaire/templates")
+def questionnaire_templates():
+    return questionnaire.list_templates()
+
+
+@qa.get("/questionnaire/templates/{template_id}")
+def questionnaire_definition(template_id: str):
+    return _template(template_id)
+
+
+@qa.put("/questionnaire/custom/{template_id}")
+def questionnaire_save(template_id: str, request: Request, body: dict = Body(...)):
+    try:
+        saved = questionnaire.save_custom(template_id, body, me(request)["username"])
+    except questionnaire.Invalid as e:
+        raise bad(e)
+    _qlog(request, "questionnaire.template_save", template_id, {"name": saved["name"], "questions": sum(len(s["questions"]) for s in saved["sections"])})
+    return saved
+
+
+@qa.post("/questionnaire/custom-import")
+def questionnaire_import_file(request: Request, body: dict = Body(...)):
+    """A questionnaire file from another analyst. It never carries answers; anything of that kind is ignored."""
+    import secrets as _s
+    new_id = "custom-" + _s.token_hex(4)
+    try:
+        saved = questionnaire.save_custom(new_id, {**body, "builtin": False}, me(request)["username"])
+    except questionnaire.Invalid as e:
+        raise bad(e)
+    _qlog(request, "questionnaire.template_import", new_id, {"name": saved["name"]})
+    return saved
+
+
+@qa.delete("/questionnaire/custom/{template_id}")
+def questionnaire_delete(template_id: str, request: Request):
+    if not questionnaire.delete_custom(template_id):
+        raise HTTPException(404, "No such custom questionnaire.")
+    _qlog(request, "questionnaire.template_delete", template_id)
+    return {"status": "deleted"}
+
+
+@qa.post("/questionnaire/client-form")
+def questionnaire_client_form(request: Request, body: dict = Body(...)):
+    """The fill-in file for the client. It does not attach anything to an application."""
+    d = _template(str(body.get("templateId") or ""))
+    name = "".join(c for c in str(body.get("application") or "")[:80] if c.isalnum() or c in " ._-()").strip()
+    html = questionnaire.client_form(d, name)
+    _qlog(request, "questionnaire.form_made", d["id"], {"name": d["name"]})
+    return Response(html, media_type="text/html; charset=utf-8", headers={"Content-Disposition": 'attachment; filename="falcon-scan-questionnaire.html"'})
+
+
+@qa.get("/questionnaire/status")
+def questionnaire_status(request: Request):
+    return questionnaire.status_for(lambda app_id: access.can_see(me(request), app_id))
+
+
+@qa.get("/questionnaire/app/{app_id}")
+def questionnaire_app(app_id: str, request: Request):
+    _allow(request, app_id)
+    return {"questionnaire": questionnaire.state(app_id), "blocked": questionnaire.blocked(app_id)}
+
+
+@qa.put("/questionnaire/app/{app_id}")
+def questionnaire_send(app_id: str, request: Request, body: dict = Body(...)):
+    """Record that this application's client was sent this questionnaire. The exact questions are kept with the application."""
+    _allow(request, app_id)
+    d = _template(str(body.get("templateId") or ""))
+    try:
+        s = questionnaire.attach(app_id, d, me(request)["username"])
+    except questionnaire.Invalid as e:
+        raise bad(e)
+    _qlog(request, "questionnaire.send", app_id, {"template": d["name"]})
+    return s
+
+
+@qa.post("/questionnaire/app/{app_id}/answers")
+def questionnaire_receive(app_id: str, request: Request, body: dict = Body(...)):
+    """The answers file the client sent back. It is untrusted: only answers to known questions are kept."""
+    _allow(request, app_id)
+    s = questionnaire.state(app_id)
+    if s is None:
+        raise HTTPException(404, "This application has no questionnaire. Send one first.")
+    if len(str(body)) > questionnaire.MAX_ANSWER_FILE:
+        raise HTTPException(413, "The answers file is too large.")
+    try:
+        answers, notes = questionnaire.parse_answers_file(s["definition"], body)
+        out = questionnaire.set_answers(app_id, answers, me(request)["username"], "received")
+    except questionnaire.Invalid as e:
+        _qlog(request, "questionnaire.import_refused", app_id, {"why": str(e)[:200]})
+        raise bad(e)
+    _qlog(request, "questionnaire.import", app_id, {"answers": len(answers), "notes": len(notes), "missing": len(out["missing"])})
+    return {"questionnaire": out, "notes": notes}
+
+
+@qa.patch("/questionnaire/app/{app_id}/answers")
+def questionnaire_edit(app_id: str, request: Request, body: dict = Body(...)):
+    """The analyst types or corrects answers (for example from a call with the client)."""
+    _allow(request, app_id)
+    s = questionnaire.state(app_id)
+    if s is None:
+        raise HTTPException(404, "This application has no questionnaire. Send one first.")
+    try:
+        new, notes = questionnaire.clean_answers(s["definition"], body.get("answers"))
+        merged = {**{k: v for k, v in s["answers"].items() if k not in (body.get("answers") or {})}, **new}
+        out = questionnaire.set_answers(app_id, merged, me(request)["username"], "received" if s["status"] == "received" else "answered")
+    except questionnaire.Invalid as e:
+        raise bad(e)
+    _qlog(request, "questionnaire.edit", app_id, {"answers": len(merged), "missing": len(out["missing"])})
+    return {"questionnaire": out, "notes": notes}
+
+
+@qa.get("/questionnaire/app/{app_id}/plan")
+def questionnaire_plan(app_id: str, request: Request):
+    _allow(request, app_id)
+    try:
+        return questionnaire.plan(app_id)
+    except questionnaire.Invalid as e:
+        raise HTTPException(404, str(e))
+
+
+@qa.get("/questionnaire/app/{app_id}/report")
+def questionnaire_report(app_id: str, request: Request):
+    _allow(request, app_id)
+    return questionnaire.report_section(app_id) or {}
+
+
+@admin.put("/admin/questionnaire/override/{app_id}")
+def questionnaire_override(app_id: str, request: Request, body: dict = Body(...)):
+    try:
+        s = questionnaire.set_override(app_id, str(body.get("reason") or ""), me(request)["username"])
+    except questionnaire.Invalid as e:
+        raise bad(e)
+    _qlog(request, "questionnaire.override", app_id, {"reason": s["override"]["reason"], "missing": len(s["missing"])})
+    return s
+
+
+@admin.delete("/admin/questionnaire/override/{app_id}")
+def questionnaire_override_clear(app_id: str, request: Request):
+    s = questionnaire.clear_override(app_id)
+    _qlog(request, "questionnaire.override_removed", app_id)
+    return s
+
+
+@admin.put("/admin/questionnaire/policy")
+def questionnaire_policy(request: Request, body: dict = Body(...)):
+    questionnaire.set_required_for_all(body.get("requiredForAll") is True)
+    _qlog(request, "questionnaire.policy", "", {"requiredForAll": questionnaire.required_for_all()})
+    return {"requiredForAll": questionnaire.required_for_all()}
+
+
+@admin.delete("/admin/questionnaire/app/{app_id}")
+def questionnaire_remove(app_id: str, request: Request):
+    if not questionnaire.remove(app_id):
+        raise HTTPException(404, "That application has no questionnaire.")
+    _qlog(request, "questionnaire.removed", app_id)
+    return {"status": "removed"}
+
+
 # ---- shared data -------------------------------------------------------------------------------------------
 data = APIRouter(tags=["data"])
 
@@ -542,7 +717,7 @@ def tickets_create(request: Request, body: dict = Body(...)):
 
 def install(app) -> None:
     app.middleware("http")(gate_middleware)
-    for r in (account, githublogin.router, admin, data, sched, tix):
+    for r in (account, githublogin.router, admin, qa, data, sched, tix):
         app.include_router(r)
     inner = app.router.lifespan_context
 

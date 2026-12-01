@@ -150,6 +150,7 @@ export const HELP_HINTS: HelpHint[] = [
     ],
     tips: [
       "These are pattern and settings checks. No findings does not mean the application is secure or has no backdoor.",
+      "For a client assessment, start with Questionnaire ▸ Send to client, and upload the answers before scanning.",
       "To send safe test input to an approved Development or Test site, use Scan ▸ Safe penetration check. It can sign in with test accounts and compare what two users can open. An administrator has to switch it on.",
       "A site on your own computer or a private network needs FALCON_WEB_PRIVATE_HOSTS set on the server, for example localhost:3000.",
       "Repeat scans visit the sites again but reuse the code you uploaded.",

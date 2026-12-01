@@ -248,6 +248,42 @@ Instead of a password, people can sign in with their GitHub account, but only th
 
 Things to know about the free Render plan: the service sleeps when idle (the first visit after a pause takes about a minute), and there is no disk, so the database is wiped whenever it restarts. For data that persists, use a paid plan and uncomment the `disk` section in `render.yaml`. Scheduled scans are off, and PDF reports fall back to the browser's print dialog, because the container has no Chrome or Edge.
 
+## Questionnaire before a scan (client assessments)
+
+Before scanning an application for a client, the analyst finds out about it with a **questionnaire**. Use the **Questionnaire** menu.
+
+1. **Send to client** and choose the **Standard** questionnaire (all kinds of application) or a template for one kind: web application,
+   model-driven app, Power Automate flows, AI agent or MCP server, RPA robot. Choose or name the application, then download the
+   **client form**: one HTML file that works offline in the client's browser, sends nothing anywhere, and saves the answers as
+   `questionnaire-answers.json`. Email it to the client.
+2. The client answers and sends the file back. **Upload the client's answers** reads it. It is treated as untrusted: only answers to the
+   questions that were sent are kept, they are size-limited, and anything that looks like a password, key or token is removed (the analyst is told).
+   The analyst can also type or correct answers, for example during a call.
+3. **Review answers and scan plan** shows the answers and a **scan planner**. The planner uses fixed rules, **not an AI model**, and
+   nothing leaves the server. It lists what is missing, suggests scans, fills in the web scan window and the SA&A report details, and
+   warns about risky choices (no written permission, only Production, real data in the test copy, no test accounts, single sign-on, provider
+   testing rules, languages that are not read, and so on).
+
+The standard questionnaire has nine sections: application and owner, data, technology, cloud hosting, environments and addresses, users
+and sign-in, integrations and suppliers, compliance and approval, and permission to test. Questions appear or hide according to earlier answers.
+
+- **Required before a scan.** An application with a questionnaire cannot be scanned in the workbench or by a schedule until its required
+  questions are answered. An **administrator** can allow it with a written reason of at least 10 characters. The reason goes in the audit
+  log and in the report as an assumption. In **Questionnaire**, an administrator can also **require a questionnaire for every application**.
+  This is enforced in the workbench and for scheduled scans, **not** on the command line, in pipelines or through the API.
+- **Custom questionnaires.** **Customize** copies a built-in questionnaire (or opens one of yours) so that you can change wording, add,
+  remove or reorder questions and sections, and change choices. Six core questions (application name, organisation, approver, application
+  kind, permission to test, who completed it) cannot be removed or made optional, because reports and checks use them. The built-in
+  questionnaires never change. **Share** exports a custom questionnaire as a file and imports one from another analyst; the file holds questions only.
+- **In the report.** The SA&A report includes the questions and answers as scope and assumptions, says they were given by the client and
+  not verified, and states when a scan went ahead without complete answers. A summary attestation carries only the assumptions.
+- **Passwords.** The questionnaire asks how the application signs in and which test accounts exist, and **never stores passwords**. Test
+  logins are typed only when a signed-in test runs.
+- **What it does not do.** Answers are not proof of permission. Penetration and signed-in tests still need the server's approved list, the
+  verification file and the analyst's confirmation for each run. The client's answers are not checked against their systems. The planner's
+  suggestions are not a substitute for the analyst's judgement. Applications can be restricted with **Directory & access**; the
+  questionnaire follows the application's access list. Answers are the client's information: protect and delete them as agreed.
+
 ## Web applications (HTML, CSS, JavaScript, TypeScript, React, Next.js, Node, C#/.NET)
 
 **Scan ▸ Web application scan…** (or **File ▸ Add Application ▸ Web application**) takes the project's source `.zip`, the address of the

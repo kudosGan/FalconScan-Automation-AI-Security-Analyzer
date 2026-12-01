@@ -14,6 +14,9 @@ const TIMINGS = [
 ] as const;
 const REPEATS: [string, number][] = [["Once, now", 0], ["Now, then every hour", 60], ["Now, then every 6 hours", 360], ["Now, then every day", 1440], ["Now, then every week", 10080]];
 
+/** Details the planner filled in from the client's answers. They are suggestions: permission still has to be confirmed here. */
+export type WebScanPrefill = { appId: string; urls: Record<string, string>; timing: string; librariesAllowed: boolean };
+
 export type WebScanRequest = { appId: string; name: string; files: FlowFile[]; everyMinutes: number; failOn: string };
 
 type Props = {
@@ -23,20 +26,23 @@ type Props = {
   canRepeat: boolean;
   onCancel: () => void;
   onStart: (request: WebScanRequest) => void;
+  prefill?: WebScanPrefill;
 };
 
 /** Set up a web application scan: the source code, the running site in each environment, or both. */
-export default function WebScanDialog({ apps, selectedId, canRepeat, onCancel, onStart }: Props) {
-  const webApps = apps.filter((a) => a.flows.some((f) => String((f.content as { format?: string }).format ?? "").startsWith("web-")));
-  const [appId, setAppId] = useState(webApps.some((a) => a.id === selectedId) ? selectedId! : "");
+export default function WebScanDialog({ apps, selectedId, canRepeat, onCancel, onStart, prefill }: Props) {
+  const planned = prefill ? apps.find((a) => a.id === prefill.appId) : undefined;
+  const found = apps.filter((a) => a.flows.some((f) => String((f.content as { format?: string }).format ?? "").startsWith("web-")));
+  const webApps = planned && !found.includes(planned) ? [...found, planned] : found;
+  const [appId, setAppId] = useState(planned ? planned.id : webApps.some((a) => a.id === selectedId) ? selectedId! : "");
   const [name, setName] = useState("");
   const [zip, setZip] = useState<File | null>(null);
-  const [urls, setUrls] = useState<Record<string, string>>({});
-  const [timing, setTiming] = useState<string>("Before release");
+  const [urls, setUrls] = useState<Record<string, string>>(prefill?.urls ?? {});
+  const [timing, setTiming] = useState<string>(prefill?.timing ?? "Before release");
   const [everyMinutes, setEvery] = useState(0);
   const [failOn, setFailOn] = useState("High");
   const [allowed, setAllowed] = useState(false);
-  const [libraries, setLibraries] = useState(false);
+  const [libraries, setLibraries] = useState(prefill?.librariesAllowed ?? false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -76,6 +82,7 @@ export default function WebScanDialog({ apps, selectedId, canRepeat, onCancel, o
           <span className="muted">Give the source code, the site address, or both.</span>
         </div>
         <div className="wiz-body">
+          {prefill && <p className="file-warning ok" role="status">Filled in from the client's answers. Check the addresses and timing. You still confirm permission below, and the library check is only ticked because the client allowed it.</p>}
           {webApps.length > 0 && (
             <label className="web-row">Add to
               <select value={appId} onChange={(e) => setAppId(e.target.value)}>

@@ -1,7 +1,7 @@
 import "./Workbench.css";
 import "../components/workbench/FindingsPanel.css";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Application, Rule, TicketConfig } from "../types";
+import type { Application, Rule, TicketConfig, QDefinition, QReport, QStatus, QTemplate } from "../types";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useApps } from "../context/ApplicationContext";
@@ -28,7 +28,10 @@ import { toPoamCsv, toSaaHtml, type SaaMeta } from "../lib/saaReport";
 import { logoReady } from "../lib/logoData";
 import SaaReportDialog from "../components/workbench/SaaReportDialog";
 import NewApplicationWizard from "../components/workbench/NewApplicationWizard";
-import WebScanDialog, { type WebScanRequest } from "../components/workbench/WebScanDialog";
+import WebScanDialog, { type WebScanPrefill, type WebScanRequest } from "../components/workbench/WebScanDialog";
+import SendQuestionnaireDialog from "../components/workbench/SendQuestionnaireDialog";
+import ReviewQuestionnaireDialog from "../components/workbench/ReviewQuestionnaireDialog";
+import QuestionnaireEditorDialog from "../components/workbench/QuestionnaireEditorDialog";
 import PentestDialog, { PENTEST_TYPE, type PentestDone } from "../components/workbench/PentestDialog";
 import WelcomeTab from "../components/workbench/WelcomeTab";
 import HelpHintTab from "../components/workbench/HelpHintTab";
@@ -107,6 +110,53 @@ export default function Workbench() {
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState<string[]>([`[${stamp()}] Falcon Scan ready.`]);
   const note = (m: string) => setLog((l) => [...l, `[${stamp()}] ${m}`]);
+
+  // ---- questionnaires: sent to the client before a scan, and read back when the client returns the answers ----
+  const [qTemplates, setQTemplates] = useState<QTemplate[]>([]);
+  const [qStatus, setQStatus] = useState<QStatus>({ requiredForAll: false, apps: {} });
+  const [sendQ, setSendQ] = useState<string | null>(null);
+  const [reviewQ, setReviewQ] = useState<{ appId: string } | null>(null);
+  const [editorQ, setEditorQ] = useState<{ start: QDefinition; editingId?: string } | null>(null);
+  const [webPrefill, setWebPrefill] = useState<WebScanPrefill | null>(null);
+  const [saaPrefill, setSaaPrefill] = useState<Partial<SaaMeta> | null | undefined>(undefined);
+  const [qaReport, setQaReport] = useState<QReport | null>(null);
+  const qFile = useRef<HTMLInputElement>(null);
+  const qAdmin = can("admin");
+  const refreshQ = () => { api.questionnaireStatus().then(setQStatus).catch(() => undefined); };
+  const refreshTemplates = () => { api.questionnaireTemplates().then(setQTemplates).catch(() => setQTemplates([])); };
+  useEffect(() => { refreshTemplates(); refreshQ(); }, []);        // eslint-disable-line react-hooks/exhaustive-deps
+  /** Why this application may not be scanned yet because of its questionnaire, or null. */
+  const blockedReason = (id: string): string | null =>
+    qStatus.apps[id]?.reason ?? (qStatus.requiredForAll && !qStatus.apps[id] ? "It needs a questionnaire first (Questionnaire ▸ Send to client)." : null);
+  const openCopy = (id: string) => api.questionnaireTemplate(id).then((start) => setEditorQ({ start })).catch((e) => note(`ERROR: ${e.message}`));
+  const openEdit = (id: string) => api.questionnaireTemplate(id).then((start) => setEditorQ({ start, editingId: id })).catch((e) => note(`ERROR: ${e.message}`));
+  const exportTemplate = (id: string) => api.questionnaireTemplate(id).then((d) =>
+    download(`${d.name.replace(/[^\w.-]+/g, "_")}.questionnaire.json`, JSON.stringify({ ...d, builtin: false }, null, 2), "application/json")).catch((e) => note(`ERROR: ${e.message}`));
+  const importTemplate = async (f: File | undefined) => {
+    if (!f) return;
+    try { const saved = await api.questionnaireImportFile(JSON.parse(await f.text())); refreshTemplates(); note(`Questionnaire "${saved.name}" imported. It holds only questions, no answers.`); }
+    catch (e) { note(`ERROR: that questionnaire file was not accepted: ${(e as Error).message}`); setBottomTab("console"); }
+    if (qFile.current) qFile.current.value = "";
+  };
+  const toggleRequired = async () => {
+    const next = !qStatus.requiredForAll;
+    if (!confirm(next ? "Require a questionnaire for every application?\n\nNo application can be scanned until it has one and its required questions are answered, unless an administrator allows it with a reason." : "Stop requiring a questionnaire for every application?\n\nApplications that already have one still wait for its required answers.")) return;
+    try { await api.questionnairePolicy(next); refreshQ(); note(next ? "A questionnaire is now required for every application." : "A questionnaire is no longer required for every application."); }
+    catch (e) { note(`ERROR: ${(e as Error).message}`); }
+  };
+  // The SA&A report is filled in from the client's answers, and carries them as scope and assumptions.
+  const recordAppId = history.find((r) => r.id === assessmentId)?.appId;
+  useEffect(() => {
+    if (!saaOpen) { setSaaPrefill(undefined); return; }
+    if (!recordAppId || !qStatus.apps[recordAppId]) { setSaaPrefill(null); return; }
+    api.questionnairePlan(recordAppId).then((p) => setSaaPrefill({
+      system: p.saa.system ?? undefined, organization: p.saa.organization ?? undefined, authorizingOfficial: p.saa.authorizingOfficial ?? undefined,
+      purpose: p.saa.purpose, frameworks: p.frameworks as SaaMeta["frameworks"] })).catch(() => setSaaPrefill(null));
+  }, [saaOpen, recordAppId, qStatus]);
+  useEffect(() => {
+    if (!recordAppId || !qStatus.apps[recordAppId]) { setQaReport(null); return; }
+    api.questionnaireReport(recordAppId).then(setQaReport).catch(() => setQaReport(null));
+  }, [recordAppId, qStatus]);
 
   const app = apps.find((a) => a.id === appId);
   const record = history.find((r) => r.id === assessmentId);
@@ -212,6 +262,11 @@ Its saved assessments stay in My Assessments.`)) return;
   const scanApp = async (target?: Application) => {
     const app = target ?? apps.find((a) => a.id === appId);
     if (!app || app.flows.length === 0 || busy) return;
+    const why = blockedReason(app.id);
+    if (why) {                                   // the questionnaire has to be answered first
+      note(`Scan of "${app.name}" not started: ${why}`); setBottomTab("console"); setReviewQ({ appId: app.id });
+      return;
+    }
     setBusy(true);
     note(`Scanning "${app.name}" (${app.flows.length} flow file(s)) with configuration "${policy.name}"...`);
     try {
@@ -234,7 +289,7 @@ Its saved assessments stay in My Assessments.`)) return;
   };
 
   const startWebScan = async (r: WebScanRequest) => {
-    setWebScan(false);
+    setWebScan(false); setWebPrefill(null);
     const old = apps.find((a) => a.id === r.appId);
     const kept = old ? old.flows.filter((f) => !r.files.some((n) => n.filename === f.filename)) : [];
     let target: Application;
@@ -314,7 +369,7 @@ Its saved assessments stay in My Assessments.`)) return;
   };
 
   const saaFilename = (ext: string) => `falconscan-saa-${(record?.appName ?? "assessment").replace(/[^\w.-]+/g, "_")}-${record?.id}.${ext}`;
-  const saaHtml = (m: SaaMeta) => toSaaHtml(record!, rows, issueOf, diffData, m, rulesList);
+  const saaHtml = (m: SaaMeta) => toSaaHtml(record!, rows, issueOf, diffData, m, rulesList, qaReport);
   const saaOpenReport = (m: SaaMeta) => { openPrintable(saaHtml(m)); reportEvent("saa"); note("SA&A report opened: use Print > Save as PDF for a PDF copy."); };
   const saaDownload = (m: SaaMeta) => { download(saaFilename("html"), saaHtml(m), "text/html;charset=utf-8"); reportEvent("saa"); note("SA&A report downloaded."); };
   const saaPdf = async (m: SaaMeta) => {
@@ -470,6 +525,24 @@ Its saved assessments stay in My Assessments.`)) return;
         { label: `Scan Configuration… (${policy.name})`, disabled: !canAssess, onClick: () => setCfgOpen(true) },
       ] },
     ] },
+    { label: "Questionnaire", items: [
+      { icon: "✉", label: "Send to client", disabled: !canAssess, hint: "Choose a questionnaire, then download the form to email to the client", items: [
+        ...qTemplates.filter((t) => t.builtin).map((t) => ({ label: t.name, hint: t.description, onClick: () => setSendQ(t.id) })),
+        ...(qTemplates.some((t) => !t.builtin) ? [{ separator: true }, ...qTemplates.filter((t) => !t.builtin).map((t) => ({ label: t.name, hint: t.description, onClick: () => setSendQ(t.id) }))] : []),
+      ] },
+      { icon: "⇪", label: "Upload the client's answers…", disabled: !canAssess, hint: "The questionnaire-answers.json file the client sent back", onClick: () => setReviewQ({ appId: appId ?? "" }) },
+      { label: "Review answers and scan plan…", hint: "Check the answers and see what the planner suggests", onClick: () => setReviewQ({ appId: appId ?? "" }) },
+      { separator: true },
+      { label: "Customize", disabled: !canAssess, items: [
+        { label: "Copy a template and edit…", items: qTemplates.filter((t) => t.builtin).map((t) => ({ label: t.name, onClick: () => openCopy(t.id) })) },
+        { label: "Edit a custom questionnaire", disabled: !qTemplates.some((t) => !t.builtin), items: qTemplates.filter((t) => !t.builtin).map((t) => ({ label: t.name, onClick: () => openEdit(t.id) })) },
+      ] },
+      { label: "Share", items: [
+        { label: "Export a custom questionnaire file", disabled: !qTemplates.some((t) => !t.builtin), items: qTemplates.filter((t) => !t.builtin).map((t) => ({ label: t.name, onClick: () => exportTemplate(t.id) })) },
+        { label: "Import a questionnaire file…", disabled: !canAssess, hint: "Questions only. Answers are never part of a questionnaire file.", onClick: () => qFile.current?.click() },
+      ] },
+      ...(qAdmin ? [{ separator: true }, { label: (qStatus.requiredForAll ? "✓ " : "") + "Require a questionnaire for every application", onClick: toggleRequired }] : []),
+    ] },
     { label: "Tools", items: [
       { label: `Scan Configuration… (${policy.name})`, disabled: !canAssess, onClick: () => setCfgOpen(true) },
       { label: "Release gate check", disabled: !record, onClick: gateCheck },
@@ -617,13 +690,20 @@ Its saved assessments stay in My Assessments.`)) return;
       {viewJson !== null && <JsonViewer data={viewJson} onClose={() => setViewJson(null)} />}
       {cfgOpen && <ScanConfigDialog policy={policy} onClose={() => setCfgOpen(false)}
         onSave={(p) => { setPolicy(p); setCfgOpen(false); note(`Scan configuration "${p.name}" saved (${p.disabled.length} rule(s) off, ${Object.keys(p.severity).length} override(s)).`); }} />}
-      {saaOpen && record && <SaaReportDialog withScope defaultSystem={record.appName ?? ""} onClose={() => setSaaOpen(false)}
+      {saaOpen && record && saaPrefill !== undefined && <SaaReportDialog withScope defaultSystem={record.appName ?? ""} prefill={saaPrefill ?? undefined} onClose={() => setSaaOpen(false)}
         onOpen={saaOpenReport} onDownload={saaDownload} onPdf={saaPdf} />}
       {execOpen && <SaaReportDialog title="Executive summary" systemLabel="Scope" defaultSystem="All applications" onClose={() => setExecOpen(false)}
         onOpen={(m) => openPrintable(execHtml(m))} onDownload={(m) => download("falconscan-executive-summary.html", execHtml(m), "text/html;charset=utf-8")} onPdf={execPdf} />}
       {wizard && <NewApplicationWizard onCancel={() => setWizard(false)} onFinish={finishWizard} onWeb={() => { setWizard(false); setWebScan(true); }} />}
       {pentest && <PentestDialog apps={apps} onCancel={() => setPentest(false)} onDone={finishPentest} />}
-      {webScan && <WebScanDialog apps={apps} selectedId={appId} canRepeat={serverMode} onCancel={() => setWebScan(false)} onStart={startWebScan} />}
+      {webScan && <WebScanDialog apps={apps} selectedId={appId} canRepeat={serverMode} prefill={webPrefill ?? undefined} onCancel={() => { setWebScan(false); setWebPrefill(null); }} onStart={startWebScan} />}
+      {sendQ && <SendQuestionnaireDialog templateId={sendQ} apps={apps} status={qStatus} onCancel={() => setSendQ(null)}
+        onNewApp={(name) => addApp(name, "Client application (questionnaire sent)", "", [])}
+        onSent={(id, name) => { refreshQ(); setAppId(id); note(`Questionnaire for "${name}" prepared. Email the downloaded file to the client.`); }} />}
+      {reviewQ && <ReviewQuestionnaireDialog apps={apps} status={qStatus} initialAppId={reviewQ.appId} canEdit={canAssess} isAdmin={qAdmin} onClose={() => setReviewQ(null)} onChanged={refreshQ}
+        onWebScan={(id, plan) => { if (!plan.webScan) return; setReviewQ(null); setAppId(id); setWebPrefill({ appId: id, urls: plan.webScan.urls, timing: plan.webScan.timing, librariesAllowed: plan.webScan.librariesAllowed }); setWebScan(true); }} />}
+      {editorQ && <QuestionnaireEditorDialog start={editorQ.start} editingId={editorQ.editingId} onClose={() => setEditorQ(null)} onSaved={() => { refreshTemplates(); note("Questionnaire saved."); }} />}
+      <input ref={qFile} type="file" accept=".json,application/json" hidden aria-label="Questionnaire file" onChange={(e) => importTemplate(e.target.files?.[0])} />
     </div>
   );
 }

@@ -18,6 +18,7 @@ import db
 import directory
 import dispatch
 import gate
+import questionnaire
 import store
 import webfetch
 import webscan
@@ -165,6 +166,9 @@ def run(sid: int, actor: str = "scheduler", now: float | None = None) -> dict:
                 app = next((a for a in store.list_applications() if a["id"] == s["sourceRef"]), None)
                 if app is None:
                     raise ValueError("The application no longer exists.")
+                why = questionnaire.blocked(app["id"])
+                if why:
+                    raise questionnaire.Blocked(why)
                 app_id, app_name, files = app["id"], app["name"], app["flows"]
             else:
                 app_id, app_name = f"sched-{sid}", f"Schedule: {s['name']}"
@@ -198,6 +202,8 @@ def run(sid: int, actor: str = "scheduler", now: float | None = None) -> dict:
             errs = sum(1 for r in results if r.get("error") and not r.get("notScanned"))
             if errs:
                 status += f" ({errs} file(s) could not be read)"
+        except questionnaire.Blocked as e:
+            status = f"Not run: {str(e)[:200]}"
         except Exception as e:
             status = f"Error: {str(e)[:200]}"
         now = time.time() if now is None else now
