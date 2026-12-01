@@ -122,8 +122,9 @@ class Session:
         self.certificate_problem: str | None = None
         self.certificate: dict | None = None
 
-    def get(self, url: str, headers: dict | None = None) -> dict:
-        """One request, no redirects: {url, status, headers: [(name, value)], body, truncated, private}."""
+    def get(self, url: str, headers: dict | None = None, body: bytes | None = None) -> dict:
+        """One request, no redirects: {url, status, headers: [(name, value)], body, truncated, private}.
+        Checks only ever GET. A body, which makes it a POST, is used for one thing: signing in for a penetration run."""
         scheme, host, port, path = parse(url)
         self.count += 1
         limit, seconds = self.max_requests or MAX_REQUESTS, self.total_seconds or TOTAL_SECONDS
@@ -149,11 +150,12 @@ class Session:
                 self.certificate = conn.certificate
             default = port == (443 if scheme == "https" else 80)
             netloc = f"[{host}]" if ":" in host else host
-            conn.putrequest("GET", path, skip_host=True, skip_accept_encoding=True)
+            conn.putrequest("GET" if body is None else "POST", path, skip_host=True, skip_accept_encoding=True)
             for k, v in {"Host": netloc if default else f"{netloc}:{port}", "User-Agent": USER_AGENT, "Accept": "*/*",
-                         "Accept-Encoding": "identity", "Connection": "close", **(headers or {})}.items():
+                         "Accept-Encoding": "identity", "Connection": "close", **(headers or {}),
+                         **({} if body is None else {"Content-Length": str(len(body))})}.items():
                 conn.putheader(k, v)
-            conn.endheaders()
+            conn.endheaders(body)
             r = conn.getresponse()
             chunks, size = [], 0
             while size <= MAX_BODY:

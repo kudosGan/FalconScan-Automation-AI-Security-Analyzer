@@ -83,6 +83,14 @@ export type DirectoryInfo = {
   problem: string | null; syncMinutes: number;
 };
 export type PentestConfig = { enabled: boolean; targets: string[]; proofPath: string };
+/** Sign-in details for one run only. They are sent to the Falcon Scan server, used, and not saved. */
+export type PentestSignIn = {
+  type: "none" | "cookie" | "bearer" | "form" | "json"; value?: string; username?: string; password?: string;
+  loginPage?: string; userField?: string; passwordField?: string; tokenField?: string; checkPage?: string; checkText?: string;
+};
+export type PentestRun = {
+  url: string; pages: string[]; environment: string; confirmed: boolean; kind: "probes" | "access"; signIn?: PentestSignIn; secondSignIn?: PentestSignIn;
+};
 export type AuditEntry = { id: number; ts: string; actor: string; role: string; action: string; target: string; detail: Record<string, unknown>; ip: string; hash: string };
 export type AuditVerify = { ok: boolean; checked: number; brokenAt: number | null; head: string };
 export type Schedule = {

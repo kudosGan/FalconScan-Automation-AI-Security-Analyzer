@@ -1,0 +1,144 @@
+# Falcon Scan release check for Azure DevOps. Copy to your project as azure-pipelines.yml, or add its stages to your pipeline.
+# See docs/pipelines.md. Reports describe weaknesses in your code: limit who can read this pipeline's logs and artifacts.
+trigger:
+  branches:
+    include: [main]
+
+parameters:
+  - name: codePath          # what to scan: a folder or a .zip in your project
+    type: string
+    default: "."
+  - name: failOn            # the lowest severity that stops the release
+    type: string
+    default: High
+    values: [High, Medium, Low, none]
+  - name: checkLibraries    # yes sends package names and versions to OSV.dev, an outside service
+    type: string
+    default: "no"
+    values: ["no", "yes"]
+  - name: printFindings     # yes also prints each finding in the log
+    type: string
+    default: "no"
+    values: ["no", "yes"]
+  - name: siteUrl           # optional: a live site to check after release
+    type: string
+    default: ""
+  - name: siteEnvironment
+    type: string
+    default: Production
+    values: [Development, Test, Production]
+  - name: siteAuthorized    # choose yes only if you own the site or have permission to test it
+    type: string
+    default: "no"
+    values: ["no", "yes"]
+
+variables:
+  # The exact published version of Falcon Scan to run. Change it only after reviewing the newer version.
+  FALCON_REF: cd61882885cf5b70de35f642cc0054fc623ee295
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: falcon_code_check
+    displayName: Check code before release
+    jobs:
+      - job: code_check
+        timeoutInMinutes: 20
+        steps:
+          - checkout: self
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "3.11"
+          - bash: |
+              set -eu
+              export FALCON_HOME="$AGENT_TEMPDIRECTORY/falconscan"        # outside your project, so it is not scanned
+              rm -rf "$FALCON_HOME"
+              git init -q "$FALCON_HOME"
+              git -C "$FALCON_HOME" fetch -q --depth 1 https://github.com/kudosGan/FalconScan-Automation-AI-Security-Analyzer.git "$FALCON_REF"
+              git -C "$FALCON_HOME" checkout -q FETCH_HEAD
+              python -m pip install -q -r "$FALCON_HOME/backend/requirements.txt"
+            displayName: Get Falcon Scan
+          - bash: |
+              export FALCON_HOME="$AGENT_TEMPDIRECTORY/falconscan"
+              # falcon:code-check
+              set -u
+              mkdir -p falcon-reports
+              libraries=""
+              if [ "$FALCON_CHECK_LIBRARIES" = "yes" ]; then libraries="--check-libraries"; fi
+              code=0
+              python "$FALCON_HOME/backend/falconscan.py" --web-code "$FALCON_CODE_PATH" --when "Before release" --fail-on "$FALCON_FAIL_ON" \
+                $libraries --format sarif --output falcon-reports/falcon-code.sarif || code=$?
+              if [ -f falcon-reports/falcon-code.sarif ]; then
+              python - <<'PY'
+              import json, os
+              run = json.load(open("falcon-reports/falcon-code.sarif", encoding="utf-8"))["runs"][0]
+              found = [r for r in run["results"] if not r.get("suppressions")]
+              print("Falcon Scan findings:", ", ".join(f"{sum(r['level'] == level for r in found)} {name}"
+                    for level, name in (("error", "High"), ("warning", "Medium"), ("note", "Low"))))
+              if os.environ.get("FALCON_PRINT_FINDINGS") == "yes":
+                  for r in found[:50]:
+                      print(f"  {r['level']:<8} {r['ruleId']}  {r['message']['text'][:300]}".replace("\n", " "))
+              PY
+              fi
+              if [ "$code" -eq 2 ]; then echo "Falcon Scan could not scan: see the error above. This is not a pass."; fi
+              exit "$code"
+            displayName: Falcon Scan code check
+            env:
+              FALCON_CODE_PATH: ${{ parameters.codePath }}
+              FALCON_FAIL_ON: ${{ parameters.failOn }}
+              FALCON_CHECK_LIBRARIES: ${{ parameters.checkLibraries }}
+              FALCON_PRINT_FINDINGS: ${{ parameters.printFindings }}
+          - task: PublishPipelineArtifact@1
+            displayName: Save the report
+            condition: always()          # also when the release is stopped
+            inputs:
+              targetPath: falcon-reports
+              artifact: falcon-code-report-$(System.JobAttempt)
+
+  # Put your deployment stage here, and make the next stage depend on it.
+
+  - ${{ if and(ne(parameters.siteUrl, ''), eq(parameters.siteAuthorized, 'yes')) }}:
+      - stage: falcon_site_check
+        displayName: Check the live site after release
+        dependsOn: falcon_code_check
+        condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
+        jobs:
+          - job: site_check
+            timeoutInMinutes: 10
+            steps:
+              - checkout: none
+              - task: UsePythonVersion@0
+                inputs:
+                  versionSpec: "3.11"
+              - bash: |
+                  set -eu
+                  export FALCON_HOME="$AGENT_TEMPDIRECTORY/falconscan"        # outside your project, so it is not scanned
+                  rm -rf "$FALCON_HOME"
+                  git init -q "$FALCON_HOME"
+                  git -C "$FALCON_HOME" fetch -q --depth 1 https://github.com/kudosGan/FalconScan-Automation-AI-Security-Analyzer.git "$FALCON_REF"
+                  git -C "$FALCON_HOME" checkout -q FETCH_HEAD
+                  python -m pip install -q -r "$FALCON_HOME/backend/requirements.txt"
+                displayName: Get Falcon Scan
+              - bash: |
+                  export FALCON_HOME="$AGENT_TEMPDIRECTORY/falconscan"
+                  # falcon:site-check
+                  set -u
+                  if [ "$FALCON_SITE_AUTHORIZED" != "yes" ]; then echo "Set FALCON_SITE_AUTHORIZED=yes only if you may test this site."; exit 2; fi
+                  mkdir -p falcon-reports
+                  code=0
+                  python "$FALCON_HOME/backend/falconscan.py" --web-url "$FALCON_SITE_URL" --environment "$FALCON_SITE_ENVIRONMENT" --when "After release" \
+                    --i-am-authorized --fail-on "$FALCON_FAIL_ON" --format sarif --output falcon-reports/falcon-site.sarif || code=$?
+                  exit "$code"
+                displayName: Falcon Scan live site check
+                env:
+                  FALCON_SITE_URL: ${{ parameters.siteUrl }}
+                  FALCON_SITE_ENVIRONMENT: ${{ parameters.siteEnvironment }}
+                  FALCON_SITE_AUTHORIZED: ${{ parameters.siteAuthorized }}
+                  FALCON_FAIL_ON: ${{ parameters.failOn }}
+              - task: PublishPipelineArtifact@1
+                displayName: Save the report
+                condition: always()
+                inputs:
+                  targetPath: falcon-reports
+                  artifact: falcon-site-report-$(System.JobAttempt)

@@ -1,0 +1,82 @@
+# Tries the GitHub pipeline template on the two Panda Test projects, using the Falcon Scan code in this repository:
+# the risky one must be stopped and the safe one must pass, and both must leave a report. It publishes nothing.
+name: Pipeline template test
+
+on:
+  push:
+    branches: [main]
+    paths: ["deploy/pipelines/**", "samples/Panda Test*.zip", "backend/**", ".github/workflows/pipeline-template-test.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  template:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: "samples/Panda Test .NET.zip"
+            name: risky
+            expected: failure
+          - project: "samples/Panda Test Safe Web.zip"
+            name: safe
+            expected: success
+    name: ${{ matrix.name }} project (expected ${{ matrix.expected }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -q -r backend/requirements.txt
+      - name: Falcon Scan code check (same script as the template)
+        id: gate
+        continue-on-error: true
+        env:
+          FALCON_HOME: ${{ github.workspace }}
+          FALCON_CODE_PATH: ${{ matrix.project }}
+          FALCON_FAIL_ON: High
+          FALCON_CHECK_LIBRARIES: "no"
+          FALCON_PRINT_FINDINGS: "no"
+        run: |
+          # falcon:code-check
+          set -u
+          mkdir -p falcon-reports
+          libraries=""
+          if [ "$FALCON_CHECK_LIBRARIES" = "yes" ]; then libraries="--check-libraries"; fi
+          code=0
+          python "$FALCON_HOME/backend/falconscan.py" --web-code "$FALCON_CODE_PATH" --when "Before release" --fail-on "$FALCON_FAIL_ON" \
+            $libraries --format sarif --output falcon-reports/falcon-code.sarif || code=$?
+          if [ -f falcon-reports/falcon-code.sarif ]; then
+          python - <<'PY'
+          import json, os
+          run = json.load(open("falcon-reports/falcon-code.sarif", encoding="utf-8"))["runs"][0]
+          found = [r for r in run["results"] if not r.get("suppressions")]
+          print("Falcon Scan findings:", ", ".join(f"{sum(r['level'] == level for r in found)} {name}"
+                for level, name in (("error", "High"), ("warning", "Medium"), ("note", "Low"))))
+          if os.environ.get("FALCON_PRINT_FINDINGS") == "yes":
+              for r in found[:50]:
+                  print(f"  {r['level']:<8} {r['ruleId']}  {r['message']['text'][:300]}".replace("\n", " "))
+          PY
+          fi
+          if [ "$code" -eq 2 ]; then echo "Falcon Scan could not scan: see the error above. This is not a pass."; fi
+          exit "$code"
+      - name: Save the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: panda-test-${{ matrix.name }}-report
+          path: falcon-reports/
+          retention-days: 7
+          if-no-files-found: error
+      - name: The result must be the expected one
+        env:
+          GOT: ${{ steps.gate.outcome }}
+          EXPECTED: ${{ matrix.expected }}
+        run: |
+          echo "expected $EXPECTED, got $GOT"
+          test "$GOT" = "$EXPECTED"
+          test -s falcon-reports/falcon-code.sarif

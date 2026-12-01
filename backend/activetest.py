@@ -8,18 +8,24 @@ Unlike every other check, this sends test input to a running system, so all of t
   3. The environment is Development or Test. There is no way to run it against an environment labelled Production.
   4. A person confirms the run. It is started only by its own request: nothing saved can start it, so schedules, release gates
      and "scan again" never do.
-  5. Only the pages the person lists, only GET, one at a time with a pause, with a fixed limit on requests. Nothing is crawled.
+  5. Only the pages the person lists, only GET (signing in is the one exception, see signin.py), one at a time with a pause, with a fixed limit on requests. Nothing is crawled.
      Pages and parameters whose names suggest that a visit changes something are left out.
   6. Three probes: is input echoed into a page without escaping, does a stray quote bring up a database error, and can a
      parameter send the visitor to another website. No data is extracted, changed or guessed, and nothing is timed or forced.
+
+A run can sign in with a test account first (signin.py), so that pages behind the sign-in can be probed. The two-account
+permission test is a second kind of run: for pages that belong to the first account, it asks whether they also open without
+signing in, or for the second account. It only reads those listed pages, and keeps none of their content.
 
 A GET request can still change data on a badly built site: use a test copy with made-up data. This is a limited security test,
 not a penetration test by a person, and finding nothing does not show that a site is secure.
 
     python activetest.py token https://test.your-site.com        (prints the text for the verification file)
 """
+import difflib
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -29,6 +35,7 @@ from datetime import datetime, timezone
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 
 import scanner
+import signin
 import webfetch
 from modeldriven import _listed
 from rpascan import _finish
@@ -94,7 +101,7 @@ def token_for(url: str) -> str:
     return "falconscan-pentest=" + hmac.new(_key(), origin(url).encode(), hashlib.sha256).hexdigest()[:40]
 
 
-def pages_to_test(base: str, pages: list[str]) -> tuple[list[tuple[str, list]], list[str]]:
+def pages_to_test(base: str, pages: list[str], need_parameter: bool = True) -> tuple[list[tuple[str, list]], list[str]]:
     """([(address without query, [(name, value)])], notes about what is left out)."""
     out, notes = [], []
     if not isinstance(pages, list) or not pages:
@@ -114,7 +121,7 @@ def pages_to_test(base: str, pages: list[str]) -> tuple[list[tuple[str, list]], 
         if CHANGES_THINGS.search(parts.path) or any(CHANGES_THINGS.search(k) or CHANGES_THINGS.search(v) for k, v in params):
             notes.append(f"{label} (its name or a parameter suggests that a visit changes something)")
             continue
-        if not params:
+        if need_parameter and not params:
             notes.append(f"{label} (it has no parameter to test)")
             continue
         if len(params) > MAX_PARAMETERS:
@@ -127,9 +134,16 @@ class _Run:
     def __init__(self):
         self.session = webfetch.Session(max_requests=MAX_REQUESTS, total_seconds=MAX_SECONDS, require_certificate=True)
 
-    def get(self, url: str) -> dict:
+    def get(self, url: str, headers: dict | None = None) -> dict:
         _pause(_delay())
-        return self.session.get(url)
+        return self.session.get(url, headers)
+
+    def send(self, url: str, headers: dict, body: bytes) -> dict:
+        _pause(_delay())
+        return self.session.get(url, headers, body)
+
+    def visitor(self, site: str) -> signin.Session:
+        return signin.Session(site, origin, self.get, self.send)
 
 
 def _with(address: str, params: list, index: int, value: str) -> str:
@@ -137,21 +151,55 @@ def _with(address: str, params: list, index: int, value: str) -> str:
     return f"{address}?{urlencode(changed)}"
 
 
-def run(url: str, pages: list[str], environment: str, confirmed: bool) -> dict:
-    """Run the three probes and return one result in the same shape as every other scan. Raises Refused or FetchError."""
+def _gate(url: str, environment: str, confirmed: bool) -> str:
+    """The checks that come before anything is sent. Returns the site."""
     if environment not in ENVIRONMENTS:
         raise Refused("Penetration checks run only against Development or Test sites, never Production.")
     if confirmed is not True:
         raise Refused("Confirm this run: you are allowed to send test input to this site, and it holds only test data.")
     _check_approved(url)
-    site = origin(url)
-    targets, skipped = pages_to_test(site, pages)
-    tester = _Run()
+    return origin(url)
 
+
+def _prove(tester: _Run, url: str, site: str) -> None:
+    """The site has to show the verification line. It is read without any sign-in."""
     proof = tester.get(site + PROOF_PATH)
     expected = token_for(url)
     if proof["status"] != 200 or not any(hmac.compare_digest(line.strip().encode(), expected.encode()) for line in proof["body"].split("\n")[:20]):
         raise Refused(f"The site did not show the verification token at {PROOF_PATH}. Only that file was read; no test input was sent.")
+
+
+def _sign_in(tester: _Run, site: str, spec: dict, anonymous: signin.Session, who: str) -> signin.Session:
+    session = tester.visitor(site)
+    try:
+        signin.sign_in(session, spec)
+        ok = signin.signed_in(session, anonymous, spec)
+    except signin.SignInError as e:
+        raise Refused(f"{who}: {e}")
+    if not ok:
+        raise Refused(f"{who}: could not confirm the sign-in. The signed-in check page has to open for this account and not for a visitor "
+                      "(or show the text only a signed-in user sees). Nothing was tested.")
+    return session
+
+
+def _wants_sign_in(spec) -> bool:
+    return isinstance(spec, dict) and str(spec.get("type") or "none") != "none"
+
+
+def run(url: str, pages: list[str], environment: str, confirmed: bool, sign_in: dict | None = None) -> dict:
+    """Run the three probes and return one result in the same shape as every other scan. Raises Refused or FetchError."""
+    site = _gate(url, environment, confirmed)
+    if _wants_sign_in(sign_in):
+        try:
+            signin.check_transport(url)
+        except signin.SignInError as e:
+            raise Refused(str(e))
+    targets, skipped = pages_to_test(site, pages)
+    tester = _Run()
+    _prove(tester, url, site)
+    anonymous = tester.visitor(site)
+    visitor = _sign_in(tester, site, sign_in, anonymous, "Sign-in") if _wants_sign_in(sign_in) else anonymous
+    signed = visitor is not anonymous
 
     findings, steps = [], []
     name = f"{urlsplit(site).netloc} (penetration checks, {environment})"
@@ -162,13 +210,17 @@ def run(url: str, pages: list[str], environment: str, confirmed: bool) -> dict:
         findings.append({"severity": severity, "ruleId": rule, "title": title, "detail": detail, "location": sid, "jsonPath": ["pentest", *key],
                          "fix": scanner.FIXES.get(rule, []), "alternative": scanner.ALTERNATIVES.get(rule), "example": scanner.EXAMPLES.get(rule)})
 
-    tested, failed = 0, []
+    tested, failed, expired = 0, [], False
     for n, (address, params) in enumerate(targets):
+        if expired:
+            failed.append(f"{urlsplit(address).path} (the sign-in had ended)")
+            continue
         path, sid = urlsplit(address).path, f"pentest:{n}"
         steps.append({"id": sid, "kind": "action", "name": path[-90:], "type": "Page", "path": path, "depth": 0, "connector": None, "connection": None,
                       "json": {"page": path, "parameters": [k for k, _ in params]}})      # names only: values can be private
+        counted = tested
         try:
-            baseline = tester.get(f"{address}?{urlencode(params)}")
+            baseline = visitor.get(f"{address}?{urlencode(params)}")
         except webfetch.FetchError as e:
             failed.append(f"{path} ({e})")
             continue
@@ -179,18 +231,18 @@ def run(url: str, pages: list[str], environment: str, confirmed: bool) -> dict:
             label = f"parameter '{parameter[:60]}' of {path}"
             marker = "fs" + secrets.token_hex(4)
             try:
-                echoed = tester.get(_with(address, params, i, f"{marker}<{marker}x>\"'"))
+                echoed = visitor.get(_with(address, params, i, f"{marker}<{marker}x>\"'"))
                 kind = webfetch.header(echoed, "content-type").lower()
                 if f"<{marker}x>" in echoed["body"] and ("html" in kind or not kind):
                     add("High", "PT-XSS-001", "Input is put into the page without escaping",
                         f"A harmless test tag sent in {label} came back unchanged inside a web page, which usually allows cross-site scripting.", sid, [path, parameter, "xss"])
-                quoted = tester.get(_with(address, params, i, value + "'"))
+                quoted = visitor.get(_with(address, params, i, value + "'"))
                 error = DATABASE_ERRORS.search(quoted["body"])
                 if error and not DATABASE_ERRORS.search(baseline["body"]):
                     add("High", "PT-SQL-001", "A quote in the input causes a database error",
                         f"Adding one quote to {label} made the page show a database error, which suggests the value is built into a query. "
                         "Confirm it in the code; nothing was read from the database.", sid, [path, parameter, "sql"])
-                sent = tester.get(_with(address, params, i, REDIRECT_PROBE))
+                sent = visitor.get(_with(address, params, i, REDIRECT_PROBE))
                 location = webfetch.header(sent, "location")
                 if sent["status"] in (301, 302, 303, 307, 308) and urlsplit(urljoin(address, location)).hostname == urlsplit(REDIRECT_PROBE).hostname:
                     add("Medium", "PT-REDIR-001", "A parameter can send visitors to another website",
@@ -199,6 +251,15 @@ def run(url: str, pages: list[str], environment: str, confirmed: bool) -> dict:
             except webfetch.FetchError as e:
                 failed.append(f"{label} ({e})")
                 break
+        if signed:
+            # A session that ends part way would turn sign-in pages into "nothing found", so it is checked after every page.
+            try:
+                still = signin.signed_in(visitor, anonymous, sign_in)
+            except (webfetch.FetchError, signin.SignInError):
+                still = False
+            if not still:
+                expired, tested = True, counted              # this page's parameters do not count as tested
+                failed.append(f"{path} (the sign-in ended while it was being tested, so its results are not complete)")
     not_tested = skipped + failed
     if not_tested or not tested:
         add("Medium", "PT-COV-001", "Some pages or parameters were not tested",
@@ -210,10 +271,125 @@ def run(url: str, pages: list[str], environment: str, confirmed: bool) -> dict:
     metadata = {"Site": webfetch.shown(url), "Environment": environment, "Parameters tested": tested,
                 "Checked at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "Requests made": tester.session.count,
                 "Probes": "Unescaped input, database error after a quote, redirect to another site",
-                "How it was checked": "GET only, listed pages only, no sign-in, no data extraction"}
+                "Signed in": f"Yes ({sign_in['type']})" if signed else "No",
+                "How it was checked": "GET only for tests, listed pages only, no data extraction" + ("; signed in with a test account for this run" if signed else "")}
     result = _finish(name, name, "Web application", f"Penetration checks ({environment})", steps, metadata, findings, None)
     result["testedParameters"] = tested
-    return result
+    return _without_secrets(result, [visitor, anonymous])
+
+
+def _without_secrets(result: dict, visitors: list) -> dict:
+    """A last guard: nothing given for the sign-in may appear anywhere in a result."""
+    hidden = sorted({s for v in visitors for s in v.secrets}, key=len, reverse=True)
+    if not hidden:
+        return result
+    text = json.dumps(result)
+    for secret in hidden:
+        text = text.replace(json.dumps(secret)[1:-1], "***redacted***")
+    return json.loads(text)
+
+
+# ---- the two-account permission test ---------------------------------------------------------------------------------------
+def _same_page(a: str, b: str) -> bool:
+    # Words and tags are compared, not single characters, which keeps large pages quick. Long one-time values differ on every visit.
+    parts = lambda s: re.findall(r"<[^<>]{0,300}>|[^\s<>]+", re.sub(r"[A-Za-z0-9+/_\-]{24,}={0,2}", "", s[:200000]))[:4000]
+    x, y = parts(a), parts(b)
+    if sum(map(len, x)) < 40:
+        return False
+    matcher = difflib.SequenceMatcher(None, x, y, autojunk=False)
+    return matcher.quick_ratio() >= 0.95 and matcher.ratio() >= 0.95
+
+
+def access_pages(site: str, lines: list) -> tuple[list[tuple[str, str]], list[str]]:
+    """Each line is a page, optionally followed by " | " and text that only the first account should be able to see."""
+    if not isinstance(lines, list) or not lines or len(lines) > MAX_PAGES:
+        raise Refused(f"List from 1 to {MAX_PAGES} pages that belong to the first account, one on each line.")
+    out, notes = [], []
+    for raw in lines:
+        page, _, marker = str(raw).partition(" | ")
+        targets, skipped = pages_to_test(site, [page.strip()], need_parameter=False)
+        notes += skipped
+        for address, params in targets:
+            out.append((f"{address}?{urlencode(params)}" if params else address, marker.strip()[:200]))
+    return out, notes
+
+
+def run_access(url: str, pages: list, environment: str, confirmed: bool, first: dict, second: dict) -> dict:
+    """Do pages that belong to the first account also open without signing in, or for the second account?"""
+    site = _gate(url, environment, confirmed)
+    if not _wants_sign_in(first) or not _wants_sign_in(second):
+        raise Refused("The permission test needs two different test accounts: the owner of the pages, and one that must not see them.")
+    try:
+        signin.check_transport(url)
+    except signin.SignInError as e:
+        raise Refused(str(e))
+    identity = lambda s: (str(s.get("value") or "").strip(), str(s.get("username") or "").strip().lower())
+    if identity(first) == identity(second):
+        raise Refused("Both sign-ins are the same. Use two different test accounts.")
+    targets, skipped = access_pages(site, pages)
+    tester = _Run()
+    _prove(tester, url, site)
+    anonymous = tester.visitor(site)
+    owner = _sign_in(tester, site, first, anonymous, "First account")
+    other = _sign_in(tester, site, second, anonymous, "Second account")
+
+    findings, steps = [], []
+    name = f"{urlsplit(site).netloc} (permission test, {environment})"
+    steps.append({"id": "flow:config", "kind": "flow", "name": name, "type": "Metadata", "path": name, "depth": 0, "connector": None, "connection": None,
+                  "json": {"site": webfetch.shown(url), "environment": environment, "pagesListed": len(pages)}})
+
+    def add(severity, rule, title, detail, sid, key):
+        findings.append({"severity": severity, "ruleId": rule, "title": title, "detail": detail, "location": sid, "jsonPath": ["pentest", *key],
+                         "fix": scanner.FIXES.get(rule, []), "alternative": scanner.ALTERNATIVES.get(rule), "example": scanner.EXAMPLES.get(rule)})
+
+    tested, unsure = 0, []
+    for n, (address, marker) in enumerate(targets):
+        path, sid = urlsplit(address).path, f"pentest:{n}"
+        label = path + (" (with a query)" if urlsplit(address).query else "")
+        steps.append({"id": sid, "kind": "action", "name": path[-90:], "type": "Page", "path": path, "depth": 0, "connector": None, "connection": None,
+                      "json": {"page": path, "ownerTextGiven": bool(marker)}})
+        try:
+            mine = owner.get(address)
+            if mine["status"] != 200 or (marker and marker not in mine["body"]):
+                unsure.append(f"{label} (it did not open for its owner" + (" with the text you gave)" if marker else ")"))
+                continue
+            visitor_got, other_got = anonymous.get(address), other.get(address)
+            # Both accounts must still be signed in, or "refused" would only mean "signed out".
+            if not signin.signed_in(owner, anonymous, first) or not signin.signed_in(other, anonymous, second):
+                unsure.extend(f"{urlsplit(a).path} (a sign-in had ended)" for a, _ in targets[n:])
+                break
+        except (webfetch.FetchError, signin.SignInError) as e:
+            unsure.append(f"{label} ({e})")
+            continue
+        tested += 1
+        open_to_all = False
+        for who, response, rule, title in (("without signing in", visitor_got, "PT-AC-001", "A private page opens without signing in"),
+                                           ("for the second account", other_got, "PT-AC-002", "Another user can open a user's page")):
+            if open_to_all or response["status"] != 200:
+                continue
+            shows = (marker in response["body"]) if marker else _same_page(mine["body"], response["body"])
+            if shows:
+                severity = "High" if marker else "Medium"
+                how = "showed the text that only the owner should see" if marker else \
+                    "showed practically the same page the owner gets (no owner-only text was given, so check by hand: some pages are meant to look alike)"
+                add(severity, rule, title, f"{label}, opened {who}, {how}.", sid, [path, str(n), rule])
+                open_to_all = rule == "PT-AC-001"             # a page open to everyone is reported once
+            elif not marker:
+                unsure.append(f"{label} (it opened {who} with different content; give owner-only text to decide)")
+    if skipped or unsure or not tested:
+        add("Medium", "PT-COV-001", "Some pages or parameters were not tested",
+            f"Not tested or undecided: {_listed(skipped + unsure)}." if skipped or unsure else "No page could be tested.", "flow", ["coverage"])
+    ids = {s["id"] for s in steps}
+    for f in findings:
+        if f["location"] not in ids:
+            f["location"] = "flow"
+    metadata = {"Site": webfetch.shown(url), "Environment": environment, "Pages tested": tested,
+                "Checked at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "Requests made": tester.session.count,
+                "Test": "Pages of one account, opened without sign-in and by a second account",
+                "How it was checked": "GET only for tests, listed pages only, page contents not kept"}
+    result = _finish(name, name, "Web application", f"Permission test ({environment})", steps, metadata, findings, None)
+    result["testedParameters"] = tested
+    return _without_secrets(result, [owner, other, anonymous])
 
 
 FIXES = {
@@ -222,12 +398,18 @@ FIXES = {
     "PT-SQL-001": ["Use query parameters, so a value can never change the query.", "Show visitors a general error page and keep database messages in server logs."],
     "PT-REDIR-001": ["Redirect only to paths on your own site, or to addresses chosen from a fixed list."],
     "PT-COV-001": ["Test the listed parts another way. Do not treat them as passed."],
+    "PT-AC-001": ["Require sign-in on the server for this page and the data behind it, not only in the screen's menus.",
+                  "Check the other pages and API actions that return the same data."],
+    "PT-AC-002": ["On the server, check that the signed-in person is allowed to see this particular record before returning it.",
+                  "Apply the same check to changing and deleting it, and to every API that returns it."],
 }
 _ALT = {
     "PT-XSS-001": ("Return data, not markup", "Send the value as data and let the browser code show it as text."),
     "PT-SQL-001": ("Use an ORM or stored query", "Let a library or a parameterised stored procedure build the query."),
     "PT-REDIR-001": ("Use short names", "Pass a name such as 'help' and look the address up on the server."),
     "PT-COV-001": ("Test by hand", "Have a tester check those parts in an agreed test window."),
+    "PT-AC-001": ("Protect by default", "Require sign-in for everything, and name the few public pages."),
+    "PT-AC-002": ("Filter at the data layer", "Look records up together with their owner, so another person's record is never found."),
 }
 scanner.FIXES.update(FIXES)
 scanner.ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in _ALT.items()})

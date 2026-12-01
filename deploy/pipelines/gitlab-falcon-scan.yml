@@ -1,0 +1,85 @@
+# Falcon Scan release check for GitLab CI. Add to your project as .gitlab-ci.yml, or merge these jobs into yours.
+# See docs/pipelines.md. Reports describe weaknesses in your code: limit who can read this project's job logs and artifacts.
+# Settings below can be changed under Settings > CI/CD > Variables without editing this file.
+variables:
+  # The exact published version of Falcon Scan to run. Change it only after reviewing the newer version.
+  FALCON_REF: cd61882885cf5b70de35f642cc0054fc623ee295
+  FALCON_CODE_PATH: "."            # what to scan: a folder or a .zip in your project
+  FALCON_FAIL_ON: "High"           # the lowest severity that stops the release: High, Medium, Low or none
+  FALCON_CHECK_LIBRARIES: "no"     # "yes" sends package names and versions to OSV.dev, an outside service
+  FALCON_PRINT_FINDINGS: "no"      # "yes" also prints each finding in the log
+  FALCON_SITE_URL: ""              # optional: a live site to check after release
+  FALCON_SITE_ENVIRONMENT: "Production"
+  FALCON_SITE_AUTHORIZED: "no"     # "yes" only if you own the site or have permission to test it
+
+stages:
+  - test
+  - deploy          # your own deployment jobs go here
+  - after-release
+
+.falcon:
+  image: python:3.11
+  timeout: 20 minutes
+  before_script:
+    - |
+      set -eu
+      export FALCON_HOME="/tmp/falconscan"        # outside your project, so it is not scanned
+      rm -rf "$FALCON_HOME"
+      git init -q "$FALCON_HOME"
+      git -C "$FALCON_HOME" fetch -q --depth 1 https://github.com/kudosGan/FalconScan-Automation-AI-Security-Analyzer.git "$FALCON_REF"
+      git -C "$FALCON_HOME" checkout -q FETCH_HEAD
+      python -m pip install -q -r "$FALCON_HOME/backend/requirements.txt"
+
+falcon-code-check:
+  extends: .falcon
+  stage: test
+  script:
+    - |
+      export FALCON_HOME="/tmp/falconscan"
+      # falcon:code-check
+      set -u
+      mkdir -p falcon-reports
+      libraries=""
+      if [ "$FALCON_CHECK_LIBRARIES" = "yes" ]; then libraries="--check-libraries"; fi
+      code=0
+      python "$FALCON_HOME/backend/falconscan.py" --web-code "$FALCON_CODE_PATH" --when "Before release" --fail-on "$FALCON_FAIL_ON" \
+        $libraries --format sarif --output falcon-reports/falcon-code.sarif || code=$?
+      if [ -f falcon-reports/falcon-code.sarif ]; then
+      python - <<'PY'
+      import json, os
+      run = json.load(open("falcon-reports/falcon-code.sarif", encoding="utf-8"))["runs"][0]
+      found = [r for r in run["results"] if not r.get("suppressions")]
+      print("Falcon Scan findings:", ", ".join(f"{sum(r['level'] == level for r in found)} {name}"
+            for level, name in (("error", "High"), ("warning", "Medium"), ("note", "Low"))))
+      if os.environ.get("FALCON_PRINT_FINDINGS") == "yes":
+          for r in found[:50]:
+              print(f"  {r['level']:<8} {r['ruleId']}  {r['message']['text'][:300]}".replace("\n", " "))
+      PY
+      fi
+      if [ "$code" -eq 2 ]; then echo "Falcon Scan could not scan: see the error above. This is not a pass."; fi
+      exit "$code"
+  artifacts:
+    when: always                   # also when the release is stopped
+    paths: [falcon-reports/]
+    expire_in: 14 days
+
+falcon-live-site-check:
+  extends: .falcon
+  stage: after-release
+  rules:
+    - if: $CI_PIPELINE_SOURCE != "merge_request_event" && $FALCON_SITE_URL != "" && $FALCON_SITE_AUTHORIZED == "yes"
+  script:
+    - |
+      export FALCON_HOME="/tmp/falconscan"
+      # falcon:site-check
+      set -u
+      if [ "$FALCON_SITE_AUTHORIZED" != "yes" ]; then echo "Set FALCON_SITE_AUTHORIZED=yes only if you may test this site."; exit 2; fi
+      mkdir -p falcon-reports
+      code=0
+      python "$FALCON_HOME/backend/falconscan.py" --web-url "$FALCON_SITE_URL" --environment "$FALCON_SITE_ENVIRONMENT" --when "After release" \
+        --i-am-authorized --fail-on "$FALCON_FAIL_ON" --format sarif --output falcon-reports/falcon-site.sarif || code=$?
+      exit "$code"
+  artifacts:
+    when: always
+    paths: [falcon-reports/]
+    expire_in: 14 days

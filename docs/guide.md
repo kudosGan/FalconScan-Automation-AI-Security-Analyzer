@@ -288,9 +288,32 @@ input to a running site. All of these must be true: an administrator listed the 
 matching verification line; the environment is **Development or Test**; and you confirm that run. Only the pages you list (up to 10, with a
 query parameter) are requested, with GET and a pause between requests, at most 80 requests. Pages whose names suggest a change are
 skipped. The three probes look for input put into a page unescaped, a database error after one quote, and redirects to another site.
-Nothing is crawled, signed in to, extracted or changed on purpose, but **a GET can still change data on a badly built site**, so use a test
+Nothing is crawled, extracted or changed on purpose, but **a GET can still change data on a badly built site**, so use a test
 copy with made-up data. Saved scans, schedules and the release gate never start these checks. Save each run's results in their own
 application. This is a limited test, not a penetration test by a person. It has been tried only against practice sites made by its tests.
+
+**Signed-in testing** is part of the same window and follows the same rules. Use **dedicated test accounts with made-up data and only the
+access the test needs**. Choose how to sign in:
+
+| Way | What you give | Notes |
+|---|---|---|
+| Session cookie | The cookie after you sign in yourself in a browser | Works with many single sign-on and multi-factor logins; some sites tie a session to your computer |
+| Access token | A bearer token | For APIs and token-based apps |
+| Sign-in form | Test user name and password, and the sign-in page | One POST to a form on the same site. Not for script-built or single sign-on pages |
+| Sign-in API | Test user name and password, the API address, field names, and the answer's token field | One POST with JSON |
+
+Also give a **signed-in check page**, and if possible text that only a signed-in user sees there. Nothing is tested unless the check shows the
+account is signed in and a visitor is not. It is checked again after pages are tested, so that an ended session is not reported as clean.
+Sign-in details are sent to your Falcon Scan server for that run, then sent only to the approved site over HTTPS (plain HTTP only on the
+same computer). They are **not saved, logged or put in results**. Use Falcon Scan over HTTPS yourself if it runs on another computer.
+A password sign-in is tried once. There are **no scheduled sign-ins**, because penetration runs are manual. The server's memory is not wiped
+specially. Sign out the test session afterwards.
+
+The **two-account permission test** (`PT-AC-*`) opens pages that belong to the first account without signing in, and with the second
+account. Add ` | owner-only text` after a page: a finding is High when that text appears to someone else. Without it, a nearly identical
+page is Medium and needs checking by hand; different content is reported as undecided. Page contents are not kept. It tries only the pages
+you list and only reading, so it **does not prove permissions are correct**: changing and deleting, other records and business rules still
+need a person.
 
 **Site checks** (`WEB-SITE-*` rules) are read-only `GET` requests: the page, up to 10 of its own scripts and their source maps,
 a cross-origin check, and whether `/.env` and `/.git/HEAD` are public (nothing from them is kept). There is no sign-in, form submission,
@@ -307,13 +330,14 @@ person's statement; Falcon Scan does not verify ownership. Check the rules of yo
 internal admin service: anyone with the assessor role can then have the server read from it. Link-local and cloud metadata addresses are
 always refused. Redirects to another site are not followed. Proxy settings are not used.
 
-**Pipelines:** before a release, scan the code; after it, check the live site.
+**Pipelines:** before a release, scan the code; after it, check the live site. Ready-to-copy templates for GitHub Actions, Azure DevOps and
+GitLab are in [pipelines.md](pipelines.md).
 
 ```
 python falconscan.py --web-code ./my-app
 python falconscan.py --web-url https://www.your-site.com --environment Production --when "After release" --i-am-authorized
 ```
 
-**Not covered:** full tracing of data through the program, other server languages, pages behind sign-in or other pages of the site,
+**Not covered:** full tracing of data through the program, other server languages, other pages of the site, pages behind sign-in (except the separate signed-in checks above),
 attack testing beyond the separate safe penetration checks above, and server settings that cannot be seen from outside. No findings does not mean an application is secure.
 Tested with made-up projects and test sites, Falcon Scan's own React code and one public static site.

@@ -185,6 +185,9 @@ class PentestRequest(BaseModel):
     pages: list[str]
     environment: str
     confirmed: bool = False
+    kind: str = "probes"                     # "probes", or "access" for the two-account permission test
+    signIn: dict | None = None               # used for this run only: never saved, logged or returned
+    secondSignIn: dict | None = None
 
 
 @app.get("/pentest/config")
@@ -204,11 +207,19 @@ def pentest_token(url: str):
 
 @app.post("/pentest/run")
 def pentest_run(req: PentestRequest, request: Request):
-    """Send the three safe probes to listed pages of an approved Development or Test site. See activetest for the rules."""
+    """Run the safe probes, or the two-account permission test, on listed pages of an approved Development or Test site.
+    See activetest for the rules and signin for how sign-in details are handled."""
     shown = webfetch.shown(req.url)[:200]
-    enterprise.log_pentest(request, "pentest.start", shown, {"environment": req.environment[:20], "pages": len(req.pages), "confirmed": req.confirmed})
+    how = lambda s: str((s or {}).get("type") or "none")[:10]      # only the way of signing in is written to the log
+    enterprise.log_pentest(request, "pentest.start", shown, {"environment": req.environment[:20], "pages": len(req.pages), "confirmed": req.confirmed,
+                                                            "kind": req.kind[:10], "signedInBy": how(req.signIn)})
     try:
-        result = activetest.run(req.url, req.pages, req.environment, req.confirmed)
+        if req.kind == "access":
+            result = activetest.run_access(req.url, req.pages, req.environment, req.confirmed, req.signIn or {}, req.secondSignIn or {})
+        elif req.kind == "probes":
+            result = activetest.run(req.url, req.pages, req.environment, req.confirmed, req.signIn)
+        else:
+            raise activetest.Refused("Unknown kind of run.")
     except ValueError as e:
         enterprise.log_pentest(request, "pentest.refused", shown, {"why": str(e)[:300]})
         raise HTTPException(400, str(e))

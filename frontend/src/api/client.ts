@@ -1,5 +1,5 @@
 import type {
-  AccountState, AdminUser, AuditEntry, AuditVerify, Bootstrap, DirectoryInfo, Env, Flow, FlowResult, FixResult, PentestConfig, IssueState, LoginInfo, Policy, Role, Rule, ScanRecord,
+  AccountState, AdminUser, AuditEntry, AuditVerify, Bootstrap, DirectoryInfo, Env, Flow, FlowResult, FixResult, PentestConfig, PentestRun, IssueState, LoginInfo, Policy, Role, Rule, ScanRecord,
   ScanResponse, Schedule, SchedulesResponse, SessionUser, SolutionFlows, TicketConfig, TicketLink,
 } from "../types";
 
@@ -80,8 +80,7 @@ export const api = {
   reportEvent: (report: string, appId: string, assessmentId: string) => request<unknown>("/data/report-events", { method: "POST", ...json({ report, appId, assessmentId }) }),
   pentestConfig: () => request<PentestConfig>("/pentest/config"),
   pentestToken: (url: string) => request<{ token: string; address: string }>(`/pentest/token?url=${encodeURIComponent(url)}`),
-  pentestRun: (url: string, pages: string[], environment: string, confirmed: boolean) =>
-    request<{ result: FlowResult }>("/pentest/run", { method: "POST", ...json({ url, pages, environment, confirmed }) }),
+  pentestRun: (run: PentestRun) => request<{ result: FlowResult }>("/pentest/run", { method: "POST", ...json(run) }),
   bootstrap: () => request<Bootstrap>("/data/bootstrap"),
   saveApp: (app: unknown) => request<unknown>("/data/applications", { method: "POST", ...json(app) }),
   deleteApp: (id: string) => request<unknown>(`/data/applications/${encodeURIComponent(id)}`, { method: "DELETE" }),
