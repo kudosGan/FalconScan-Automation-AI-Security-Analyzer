@@ -38,7 +38,7 @@ def test_files_are_recognised_without_confusing_flows_and_agents():
     assert agentscan.kind_of(load("ai-agent-risky.json")) == "agent"
     assert agentscan.kind_of({"servers": {"x": {"type": "http", "url": "https://a.example.com/mcp"}}}) == "mcp"      # VS Code
     assert agentscan.kind_of({"mcp": {"servers": {"x": {"command": "node", "args": ["a.js"]}}}}) == "mcp"
-    for flow in ("risky-flow.json", "logic-apps-template.json", "manifest.json"):
+    for flow in ("risky-flow.json", "logic-apps-template.json", "Panda Test Power Automate - package manifest.json"):
         assert agentscan.kind_of(load(flow)) is None
     assert agentscan.kind_of({"hello": "world"}) is None
     with pytest.raises(ValueError, match="MCP"):
