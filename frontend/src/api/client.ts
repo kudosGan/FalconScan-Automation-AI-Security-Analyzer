@@ -1,5 +1,5 @@
 import type {
-  AccountState, AdminUser, AuditEntry, AuditVerify, Bootstrap, DirectoryInfo, Env, Flow, FlowResult, FixResult, PentestConfig, PentestRun, QDefinition, QPlan, QReport, QState, QStatus, QTemplate, IssueState, LoginInfo, Policy, Role, Rule, ScanRecord,
+  AccountState, AdminUser, AuditEntry, AuditVerify, Bootstrap, DirectoryInfo, Env, Flow, FlowResult, FixResult, PentestConfig, PentestRun, QAssist, QAssistStatus, QDefinition, QPlan, QReport, QState, QStatus, QTemplate, IssueState, LoginInfo, Policy, Role, Rule, ScanRecord,
   ScanResponse, Schedule, SchedulesResponse, SessionUser, SolutionFlows, TicketConfig, TicketLink,
 } from "../types";
 
@@ -93,6 +93,10 @@ export const api = {
   questionnaireImport: (appId: string, file: unknown) => request<{ questionnaire: QState; notes: string[] }>(`/questionnaire/app/${encodeURIComponent(appId)}/answers`, { method: "POST", ...json(file) }),
   questionnaireEdit: (appId: string, answers: unknown) => request<{ questionnaire: QState; notes: string[] }>(`/questionnaire/app/${encodeURIComponent(appId)}/answers`, { method: "PATCH", ...json({ answers }) }),
   questionnairePlan: (appId: string) => request<QPlan>(`/questionnaire/app/${encodeURIComponent(appId)}/plan`),
+  questionnaireAssistant: () => request<QAssistStatus>("/questionnaire/assistant"),
+  questionnaireAssist: (appId: string) => request<QAssist>(`/questionnaire/app/${encodeURIComponent(appId)}/assist`, { method: "POST" }),
+  questionnaireNote: (appId: string, text: string, assisted: boolean) => request<QState>(`/questionnaire/app/${encodeURIComponent(appId)}/notes`, { method: "POST", ...json({ text, assisted }) }),
+  questionnaireNoteRemove: (appId: string, id: string) => request<QState>(`/questionnaire/app/${encodeURIComponent(appId)}/notes/${encodeURIComponent(id)}`, { method: "DELETE" }),
   questionnaireReport: (appId: string) => request<QReport>(`/questionnaire/app/${encodeURIComponent(appId)}/report`),
   questionnaireOverride: (appId: string, reason: string) => request<QState>(`/admin/questionnaire/override/${encodeURIComponent(appId)}`, { method: "PUT", ...json({ reason }) }),
   questionnaireClearOverride: (appId: string) => request<QState>(`/admin/questionnaire/override/${encodeURIComponent(appId)}`, { method: "DELETE" }),

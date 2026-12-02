@@ -284,6 +284,22 @@ and sign-in, integrations and suppliers, compliance and approval, and permission
   suggestions are not a substitute for the analyst's judgement. Applications can be restricted with **Directory & access**; the
   questionnaire follows the application's access list. Answers are the client's information: protect and delete them as agreed.
 
+### Notes and the optional local assistant
+
+- **Notes.** In the review window the analyst can add notes (also removed there). Notes appear in the SA&A report under "Analyst notes".
+  The planner also warns about contradictions (for example "no test copy" with a Test address) and about answers that read like orders
+  to an AI.
+- **Local assistant (off by default).** An administrator can turn on a small model that runs on the same computer through Ollama:
+  set `FALCON_ASSISTANT=ollama` and `FALCON_ASSISTANT_MODEL=<installed model>` on the server (optional `FALCON_ASSISTANT_URL`, loopback
+  addresses only, and `FALCON_ASSISTANT_GPU_LAYERS=0` to use the processor when the graphics card is unsupported). It reads only the long
+  written answers (never names, addresses, the contact list or test account names, though a client may write such things inside a long
+  answer), sends nothing outside the computer, and can only **suggest**. Each suggestion must quote the client's exact words; suggestions
+  that claim permission is granted are dropped. The analyst chooses "Add to notes"; the report then says the note was drafted by a model and
+  accepted by the analyst. It is slow (about a minute on a processor) and can miss things or be wrong. It never changes an answer, a
+  permission, a scan setting or the gate.
+- **Before you rely on it.** Bind Ollama to `127.0.0.1` (`OLLAMA_HOST=127.0.0.1`); by default it can listen on every network address.
+  Check the licence of the model you pick before commercial use.
+
 ## Web applications (HTML, CSS, JavaScript, TypeScript, React, Next.js, Node, C#/.NET)
 
 **Scan ▸ Web application scan…** (or **File ▸ Add Application ▸ Web application**) takes the project's source `.zip`, the address of the

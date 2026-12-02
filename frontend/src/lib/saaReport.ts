@@ -19,7 +19,8 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&
 /** The client's questionnaire as scope and assumptions. A summary attestation carries only the assumptions. */
 function questionnaireHtml(qa: QReport | null, assumptionsOnly: boolean): string {
   if (!qa) return "";
-  const list = `<h3>Assumptions</h3><ul>${qa.assumptions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>`;
+  const list = `<h3>Assumptions</h3><ul>${qa.assumptions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>`
+    + (qa.notes?.length ? `<h3>Analyst notes</h3><ul>${qa.notes.map((n) => `<li>${esc(n.text)} <i>(${n.source === "assistant" ? `suggested by a local AI model${n.model ? ` (${esc(n.model)})` : ""}, accepted by ${esc(n.by)}` : `${esc(n.by)}`})</i></li>`).join("")}</ul>` : "");
   if (assumptionsOnly || qa.sections.length === 0) return `<h3>Application questionnaire</h3>${list}`;
   const when = qa.receivedAt ? ` Answers received ${esc(new Date(qa.receivedAt).toLocaleDateString())}.` : "";
   return `<h3>Application questionnaire (scope and assumptions)</h3><p>Answers given by the client in the "${esc(qa.template)}" questionnaire.${when} Falcon Scan has not verified them.</p>`

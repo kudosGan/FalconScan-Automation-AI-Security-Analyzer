@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 import access
 import accounts
+import assistant
 import audit
 import db
 import directory
@@ -458,6 +459,50 @@ def questionnaire_plan(app_id: str, request: Request):
 def questionnaire_report(app_id: str, request: Request):
     _allow(request, app_id)
     return questionnaire.report_section(app_id) or {}
+
+
+@qa.get("/questionnaire/assistant")
+def questionnaire_assistant_status():
+    return assistant.status()
+
+
+@qa.post("/questionnaire/app/{app_id}/assist")
+def questionnaire_assist(app_id: str, request: Request):
+    """Ask the optional local model to read the free-text answers. Suggestions only: nothing is changed or stored."""
+    _allow(request, app_id)
+    s = questionnaire.state(app_id)
+    if s is None:
+        raise HTTPException(404, "This application has no questionnaire.")
+    try:
+        out = assistant.suggest(s["definition"], s["answers"])
+    except assistant.Unavailable as e:
+        _qlog(request, "questionnaire.assist_failed", app_id, {"why": str(e)[:160]})
+        raise HTTPException(503, str(e))
+    _qlog(request, "questionnaire.assist", app_id, {"model": out["model"], "read": out["read"], "kept": len(out["observations"]), "dropped": out["dropped"], "seconds": out["seconds"]})
+    return out
+
+
+@qa.post("/questionnaire/app/{app_id}/notes")
+def questionnaire_note(app_id: str, request: Request, body: dict = Body(...)):
+    _allow(request, app_id)
+    assisted = body.get("assisted") is True
+    try:
+        s = questionnaire.add_note(app_id, body.get("text"), me(request)["username"], assisted, assistant.config()["model"] if assisted else "")
+    except questionnaire.Invalid as e:
+        raise bad(e)
+    _qlog(request, "questionnaire.note_add", app_id, {"assisted": assisted, "notes": len(s["notes"])})
+    return s
+
+
+@qa.delete("/questionnaire/app/{app_id}/notes/{note_id}")
+def questionnaire_note_remove(app_id: str, note_id: str, request: Request):
+    _allow(request, app_id)
+    try:
+        s = questionnaire.remove_note(app_id, note_id, me(request)["username"])
+    except questionnaire.Invalid as e:
+        raise HTTPException(404, str(e))
+    _qlog(request, "questionnaire.note_remove", app_id, {"notes": len(s["notes"])})
+    return s
 
 
 @admin.put("/admin/questionnaire/override/{app_id}")

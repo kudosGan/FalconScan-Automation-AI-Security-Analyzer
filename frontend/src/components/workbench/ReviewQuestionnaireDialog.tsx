@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import QuestionFields from "./QuestionFields";
 import { missingQuestions, planLine } from "../../lib/questionnaire";
-import type { Application, QAnswers, QPlan, QState, QStatus } from "../../types";
+import type { Application, QAnswers, QAssist, QAssistStatus, QPlan, QState, QStatus } from "../../types";
 
 type Props = {
   apps: Application[];
@@ -31,6 +31,12 @@ export default function ReviewQuestionnaireDialog({ apps, status, initialAppId, 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  const [assistStatus, setAssistStatus] = useState<QAssistStatus | null>(null);
+  const [assist, setAssist] = useState<QAssist | null>(null);
+  const [assisting, setAssisting] = useState(false);
+  const [noteText, setNoteText] = useState("");
+  useEffect(() => { api.questionnaireAssistant().then(setAssistStatus).catch(() => setAssistStatus(null)); }, []);
+  useEffect(() => { setAssist(null); }, [appId]);
 
   const load = useCallback(async (id: string) => {
     if (!id) return;
@@ -60,6 +66,12 @@ export default function ReviewQuestionnaireDialog({ apps, status, initialAppId, 
     });
     if (file.current) file.current.value = "";
   };
+
+  const ask = async () => {
+    setAssisting(true); setError(""); setMsg(""); setAssist(null);
+    try { setAssist(await api.questionnaireAssist(appId)); } catch (e) { setError((e as Error).message); } finally { setAssisting(false); }
+  };
+  const addNote = (text: string, assisted: boolean) => run(async () => { await api.questionnaireNote(appId, text, assisted); if (!assisted) setNoteText(""); return "Note added."; });
 
   const def = state?.definition;
   const dirty = state ? JSON.stringify(answers) !== JSON.stringify(state.answers) : false;
@@ -116,6 +128,55 @@ export default function ReviewQuestionnaireDialog({ apps, status, initialAppId, 
                   </div>
                 </fieldset>
               )}
+
+              <fieldset className="wiz-group"><legend>4. Local assistant (optional)</legend>
+                {!assistStatus?.enabled && (
+                  <p className="muted">Off. {assistStatus?.problem ? `${assistStatus.problem} ` : ""}An administrator can turn on a small model that runs on this same computer (see the guide). It only suggests things to check.</p>
+                )}
+                {assistStatus?.enabled && (
+                  <>
+                    <p className="muted">Reads the long written answers with <b>{assistStatus.model}</b>, which runs on this computer. Nothing leaves it. It can be slow (about a minute), can miss things and can be wrong, and it cannot decide, approve or start anything. You choose what to keep.</p>
+                    <button type="button" disabled={!canEdit || assisting || busy} onClick={ask}>{assisting ? "Reading… this can take a few minutes" : "Ask the local assistant to read the answers"}</button>
+                  </>
+                )}
+                {assist && (
+                  <div className="rq-assist" aria-label="Assistant suggestions">
+                    <p className="rq-ai"><b>Suggested by a local model ({assist.model}). Not checked.</b> Read {assist.read} answer(s) in {assist.seconds} s. {assist.dropped > 0 ? `${assist.dropped} suggestion(s) were thrown away because they did not quote the client or made claims only people can make.` : ""}</p>
+                    {assist.observations.length === 0 && assist.questions.length === 0 && <p className="muted">It found nothing specific to point out.</p>}
+                    <ul className="rq-suggest">
+                      {assist.observations.map((o) => (
+                        <li key={o.answerId + o.quote}>
+                          <span className={"rq-kind " + o.kind}>{o.kind.replace(/_/g, " ")}</span> <q>{o.quote}</q>
+                          <div className="muted">{o.why}</div>
+                          <button type="button" disabled={!canEdit || busy} onClick={() => addNote(`${o.quote} — ${o.why}`, true)}>Add to notes</button>
+                        </li>
+                      ))}
+                      {assist.questions.map((q) => (
+                        <li key={q}><span className="rq-kind question">question to ask</span> {q}
+                          <div><button type="button" disabled={!canEdit || busy} onClick={() => addNote(`Ask the client: ${q}`, true)}>Add to notes</button></div></li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </fieldset>
+
+              <fieldset className="wiz-group"><legend>5. Notes for the report</legend>
+                {state.notes.length === 0 && <p className="muted">No notes yet. Notes appear in the SA&amp;A report.</p>}
+                <ul className="rq-notes">
+                  {state.notes.map((n) => (
+                    <li key={n.id}>{n.text}
+                      <div className="muted">{n.source === "assistant" ? `Suggested by the local model ${n.model || ""}, accepted by ${n.by}` : `Written by ${n.by}`}
+                        {canEdit && <> <button type="button" disabled={busy} onClick={() => run(async () => { await api.questionnaireNoteRemove(appId, n.id); return "Note removed."; })}>Remove</button></>}</div>
+                    </li>
+                  ))}
+                </ul>
+                {canEdit && (
+                  <>
+                    <textarea aria-label="New note" rows={2} maxLength={1000} placeholder="Write a note for the report. Never write passwords." value={noteText} onChange={(e) => setNoteText(e.target.value)} />
+                    <button type="button" disabled={busy || noteText.trim().length < 3} onClick={() => addNote(noteText.trim(), false)}>Add note</button>
+                  </>
+                )}
+              </fieldset>
 
               <fieldset className="wiz-group"><legend>Scanning this application</legend>
                 {state.complete && <p className="rq-ok">The required questions are answered. Scanning is allowed.</p>}

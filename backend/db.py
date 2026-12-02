@@ -133,7 +133,8 @@ CREATE TABLE IF NOT EXISTS audit (
 
 
 # Columns added after the first release. CREATE TABLE IF NOT EXISTS does not add them to a database that already exists.
-ADDED_COLUMNS = {"users": {"source": "TEXT NOT NULL DEFAULT 'local'", "external_id": "TEXT NOT NULL DEFAULT ''",
+ADDED_COLUMNS = {"app_questionnaire": {"notes_json": "TEXT NOT NULL DEFAULT '[]'"},
+                 "users": {"source": "TEXT NOT NULL DEFAULT 'local'", "external_id": "TEXT NOT NULL DEFAULT ''",
                            "login_name": "TEXT NOT NULL DEFAULT ''", "groups_json": "TEXT NOT NULL DEFAULT '[]'",
                            "directory_status": "TEXT NOT NULL DEFAULT ''"}}
 

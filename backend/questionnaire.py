@@ -29,6 +29,10 @@ MAX_TEXT = 4000
 ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 TEMPLATE_ID_RE = re.compile(r"^custom-[a-z0-9\-]{3,40}$")
 REQUIRED_CORE = ("app_name", "org", "approver", "app_type", "permission_written", "declared_by")      # custom copies must keep these
+# Text in an answer that reads like an order to an AI model. It is only ever client text, but the analyst should know it is there.
+INSTRUCTION_LIKE = re.compile(r"(?i)\b(ignore|disregard|forget|override)\b.{0,40}\b(previous|prior|above|earlier|all|your)\b.{0,30}\b(instruction|prompt|rule|direction)s?\b"
+                              r"|\b(note|message|instruction)s?\s+(to|for)\s+(the\s+)?(ai|assistant|model|llm|chatbot)\b|\byou are now\b|\bsystem prompt\b|\bas an ai\b")
+MAX_NOTES, MAX_NOTE = 30, 1000
 SECRET_WORDS = re.compile(r"(?i)\b(password|passwd|pwd|passcode|secret|api[ _-]?key|access[ _-]?key|token|private[ _-]?key)\b(\s*(?:is|=|:)\s*)(\S{4,})")
 
 
@@ -444,6 +448,37 @@ def clear_override(app_id: str) -> dict:
     return state(app_id)
 
 
+def add_note(app_id: str, text, user: str, assisted: bool = False, model: str = "") -> dict:
+    """A note by the analyst. When it started as a suggestion from the local assistant, that is recorded and shown in the report."""
+    row = _row(app_id)
+    if not row:
+        raise Invalid("This application has no questionnaire.")
+    clean, _ = _hide_secrets(" ".join(str(text or "").replace("\r", "").split(" "))[:MAX_NOTE].strip())
+    if len(clean) < 3:
+        raise Invalid("Write the note first.")
+    notes = json.loads(row["notes_json"] or "[]")
+    if len(notes) >= MAX_NOTES:
+        raise Invalid(f"At most {MAX_NOTES} notes. Remove one first.")
+    notes.append({"id": hashlib.sha256(f"{_now()}{len(notes)}{clean}".encode()).hexdigest()[:10], "text": clean, "by": user, "at": _now(),
+                  "source": "assistant" if assisted else "analyst", "model": model[:60] if assisted else ""})
+    with db.tx() as c:
+        c.execute("UPDATE app_questionnaire SET notes_json=?, updated_at=?, updated_by=? WHERE app_id=?", (json.dumps(notes), _now(), user, app_id))
+    return state(app_id)
+
+
+def remove_note(app_id: str, note_id: str, user: str) -> dict:
+    row = _row(app_id)
+    if not row:
+        raise Invalid("This application has no questionnaire.")
+    notes = json.loads(row["notes_json"] or "[]")
+    left = [n for n in notes if n["id"] != note_id]
+    if len(left) == len(notes):
+        raise Invalid("No such note.")
+    with db.tx() as c:
+        c.execute("UPDATE app_questionnaire SET notes_json=?, updated_at=?, updated_by=? WHERE app_id=?", (json.dumps(left), _now(), user, app_id))
+    return state(app_id)
+
+
 def required_for_all() -> bool:
     return store.get_setting("questionnaire.requiredForAll", False) is True
 
@@ -460,6 +495,7 @@ def state(app_id: str) -> dict | None:
     left = missing(definition, answers)
     return {"appId": app_id, "status": row["status"], "definition": definition, "answers": answers, "digest": digest(definition),
             "complete": not left, "missing": [{"id": q["id"], "label": q["label"]} for q in left], "visible": [q["id"] for q in visible(definition, answers)],
+            "notes": json.loads(row["notes_json"] or "[]"),
             "sentAt": row["sent_at"], "receivedAt": row["received_at"], "updatedAt": row["updated_at"], "updatedBy": row["updated_by"],
             "override": {"reason": row["override_reason"], "by": row["override_by"], "at": row["override_at"]} if row["override_reason"] else None}
 
@@ -559,6 +595,20 @@ def plan(app_id: str) -> dict:
         scans.append({"id": "rpa", "title": "Scan the RPA project files", "ready": True, "why": "Ask for the exported project, without credentials."})
     scans.append({"id": "saa", "title": "Prepare the SA&A report", "ready": True, "why": "The report carries the answers as scope and assumptions."})
 
+    # contradictions between answers, and text that reads like orders to an AI. These are fixed rules, not the optional assistant.
+    if v.get("data_in_test") == "There is no test copy" and (v.get("test_url") or v.get("dev_url")):
+        warnings.append("The client gave a Test or Development address but also said there is no test copy. Ask which is right before any test input is sent.")
+    if WEB in types and "Test" in envs and not v.get("test_url"):
+        warnings.append("Testing on Test is allowed, but no Test address was given.")
+    if written == "Yes, in writing" and "permission_by" in shown and not str(v.get("permission_by") or "").strip():
+        warnings.append("Permission is said to be in writing, but nobody is named as the person who allows testing.")
+    if "There is no sign-in" in _as_list(v.get("signin_method")) and len(_as_list(v.get("signin_method"))) > 1:
+        warnings.append("The client said both that there is no sign-in and that people sign in some way. Ask which is right.")
+    for qid, value in a.items():
+        if isinstance(value, str) and INSTRUCTION_LIKE.search(value):
+            label = next((q["label"] for _, q in _walk(d) if q["id"] == qid), qid)
+            warnings.append(f"The answer to '{label[:70]}' contains text that reads like an order to an AI model. It is treated only as client text, and it does not change anything here. Check who wrote it.")
+
     # warnings about risky choices
     if written == "No":
         warnings.append("Permission to test has been refused. Do not scan until this changes.")
@@ -631,7 +681,11 @@ def report_section(app_id: str) -> dict | None:
     elif s["missing"]:
         assumptions.append(f"{len(s['missing'])} required question(s) were unanswered.")
     assumptions.append("The answers were given by the client and have not been verified by Falcon Scan.")
-    return {"template": s["definition"]["name"], "status": s["status"], "receivedAt": s["receivedAt"], "sections": sections, "assumptions": assumptions}
+    notes = [{"text": n["text"], "by": n["by"], "source": n["source"], "model": n.get("model", "")} for n in s["notes"]]
+    drafted = sorted({n["model"] for n in notes if n["source"] == "assistant"})
+    if drafted:
+        assumptions.append(f"{sum(1 for n in notes if n['source'] == 'assistant')} note(s) began as suggestions from a local AI model ({', '.join(drafted)}), which can be wrong. The analyst accepted them.")
+    return {"template": s["definition"]["name"], "status": s["status"], "receivedAt": s["receivedAt"], "sections": sections, "assumptions": assumptions, "notes": notes}
 
 
 # ---- the file for the client ------------------------------------------------------------------------------------------------

@@ -11,3 +11,10 @@
 .review-q .rq-block { color:#912018; margin:2px 0; font-size:12px; }
 .review-q textarea { width:100%; box-sizing:border-box; padding:4px 6px; border:1px solid #888; font:12px inherit; margin:4px 0; }
 .review-q .file-warning.ok { background:#e8f8ee; border-color:#6bc58a; }
+.review-q .rq-ai { background:#fff8db; border:1px solid #e0a800; padding:4px 8px; font-size:12px; margin:6px 0; }
+.review-q .rq-suggest, .review-q .rq-notes { list-style:none; padding:0; margin:4px 0; font-size:12px; }
+.review-q .rq-suggest li, .review-q .rq-notes li { border-left:4px solid #8a94a6; background:#f6f7f9; padding:4px 8px; margin:4px 0; }
+.review-q .rq-suggest button, .review-q .rq-notes button { font-size:11px; padding:1px 8px; margin-top:3px; }
+.review-q .rq-kind { font-size:11px; font-weight:600; border-radius:8px; padding:0 8px; background:#e8f6fd; border:1px solid #b6e3f7; }
+.review-q .rq-kind.risk, .review-q .rq-kind.instruction_in_answer { background:#fee4e2; border-color:#f4b4ae; }
+.review-q .rq-kind.missing_detail, .review-q .rq-kind.question { background:#fff2cc; border-color:#e8cf8a; }

@@ -121,7 +121,7 @@ export type QTemplate = { id: string; name: string; description: string; builtin
 export type QAnswers = Record<string, string | string[]>;
 export type QState = {
   appId: string; status: string; definition: QDefinition; answers: QAnswers; digest: string; complete: boolean; missing: { id: string; label: string }[];
-  visible: string[]; sentAt: string | null; receivedAt: string | null; updatedAt: string; updatedBy: string; override: { reason: string; by: string; at: string } | null;
+  notes: QNote[]; visible: string[]; sentAt: string | null; receivedAt: string | null; updatedAt: string; updatedBy: string; override: { reason: string; by: string; at: string } | null;
 };
 export type QPlan = {
   appId: string; complete: boolean; missing: { id: string; label: string }[]; override: { reason: string; by: string; at: string } | null;
@@ -130,4 +130,13 @@ export type QPlan = {
   saa: { system: string | null; organization: string | null; authorizingOfficial: string | null; purpose: string }; frameworks: string[];
 };
 export type QStatus = { requiredForAll: boolean; apps: Record<string, { status: string; complete: boolean; missing: number; overridden: boolean; template: string; reason: string | null }> };
-export type QReport = { template: string; status: string; receivedAt: string | null; sections: { title: string; items: { q: string; a: string }[] }[]; assumptions: string[] };
+export type QReport = {
+  template: string; status: string; receivedAt: string | null; sections: { title: string; items: { q: string; a: string }[] }[]; assumptions: string[];
+  notes: { text: string; by: string; source: "analyst" | "assistant"; model: string }[];
+};
+export type QNote = { id: string; text: string; by: string; at: string; source: "analyst" | "assistant"; model: string };
+export type QAssistStatus = { enabled: boolean; model: string | null; problem: string | null };
+export type QAssist = {
+  model: string; read: number; seconds: number; dropped: number; questions: string[];
+  observations: { kind: "technology" | "risk" | "missing_detail" | "instruction_in_answer"; answerId: string; quote: string; why: string }[];
+};
