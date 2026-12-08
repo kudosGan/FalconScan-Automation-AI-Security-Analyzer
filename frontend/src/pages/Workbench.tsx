@@ -40,7 +40,7 @@ import PlatformsTab from "../components/workbench/PlatformsTab";
 import Splitter from "../components/workbench/Splitter";
 import RuleLibraryTab from "../components/workbench/RuleLibraryTab";
 import { readFolder } from "../lib/folderImport";
-import AdminPanel from "../components/workbench/AdminPanel";
+import AdminWindow from "../components/workbench/AdminWindow";
 import SchedulesPanel from "../components/workbench/SchedulesPanel";
 import AccountMenu from "../components/workbench/AccountMenu";
 import { toExecHtml } from "../lib/execReport";
@@ -48,7 +48,7 @@ import { useSession } from "../context/SessionContext";
 import { useServerData } from "../context/ServerDataContext";
 
 type Perspective = "configuration" | "triage" | "analysis" | "dashboard";
-type CenterTab = "welcome" | "properties" | "assessments" | "platforms" | "rules" | "schedules" | "admin" | "help";
+type CenterTab = "welcome" | "properties" | "assessments" | "platforms" | "rules" | "schedules" | "help";
 
 const stamp = () => new Date().toLocaleTimeString();
 
@@ -77,6 +77,7 @@ export default function Workbench() {
   const [pentest, setPentest] = useState(false);
   const [batch, setBatch] = useState(false);
   const [rulesList, setRulesList] = useState<Rule[]>([]);
+  const [adminOpen, setAdminOpen] = useState(false);
   const [ruleCategory, setRuleCategory] = useState("");
   const [findCmd, setFindCmd] = useState<FindCmd>({ id: 0, kind: "all" });
   const folderInput = useRef<HTMLInputElement>(null);
@@ -593,7 +594,7 @@ Its saved assessments stay in My Assessments.`)) return;
       { separator: true },
       { label: "Platform Integrations", onClick: () => goTab("platforms") },
       ...(serverMode ? [{ label: "Scheduled scans", onClick: () => goTab("schedules") }] : []),
-      ...(isAdmin ? [{ label: "Administration (users and audit log)", onClick: () => goTab("admin") }] : []),
+      ...(isAdmin ? [{ label: "Administration (users and audit log)", onClick: () => setAdminOpen(true) }] : []),
     ] },
     { label: "Perspective", items: [
       { label: "Configuration", onClick: () => setPerspective("configuration") },
@@ -619,6 +620,7 @@ Its saved assessments stay in My Assessments.`)) return;
         <Link to="/"><Logo size={26} /> {BRAND.name} <small>{BRAND.tagline}</small></Link>
         <span className="grow" />
         <AccountMenu />
+        {isAdmin && <button type="button" className="btn ghost" onClick={() => setAdminOpen(true)}>Administration</button>}
         {canAssess && (signedIn ? <span className="muted">Signed in to Power Platform</span> : <Link className="btn ghost" to="/connect">Connect</Link>)}
       </div>
       <MenuBar menus={menus} />
@@ -661,7 +663,7 @@ Its saved assessments stay in My Assessments.`)) return;
             ) : (
               <>
                 <div className="tabstrip">
-                  {tab("welcome", "Welcome")}{tab("properties", "Properties")}{tab("assessments", "My Assessments")}{centerTab === "platforms" && tab("platforms", "Platform Integrations")}{centerTab === "rules" && tab("rules", "Rule Library")}{serverMode && tab("schedules", "Schedules")}{isAdmin && tab("admin", "Administration")}{tab("help", "Help Hint")}
+                  {tab("welcome", "Welcome")}{tab("properties", "Properties")}{tab("assessments", "My Assessments")}{centerTab === "platforms" && tab("platforms", "Platform Integrations")}{centerTab === "rules" && tab("rules", "Rule Library")}{serverMode && tab("schedules", "Schedules")}{tab("help", "Help Hint")}
                 </div>
                 <div className="center-body">
                   {centerTab === "welcome" && <WelcomeTab onNewApp={() => setWizard(true)} onWebScan={() => setWebScan(true)} onSample={loadSample} onHelp={() => setCenterTab("help")} readOnly={!canAssess} />}
@@ -671,7 +673,6 @@ Its saved assessments stay in My Assessments.`)) return;
                   {centerTab === "platforms" && <PlatformsTab />}
                   {centerTab === "rules" && <RuleLibraryTab rules={rulesList} policy={policy} canEdit={canAssess} category={ruleCategory} onCategory={setRuleCategory} onSavePolicy={saveLibraryPolicy} />}
                   {centerTab === "schedules" && serverMode && <SchedulesPanel apps={apps} canEdit={canAssess} onChanged={reload} />}
-                  {centerTab === "admin" && isAdmin && <AdminPanel apps={apps} />}
                   {centerTab === "assessments" && (
                     <>
                     {dashSince && (
@@ -722,6 +723,7 @@ Its saved assessments stay in My Assessments.`)) return;
       {sendQ && <SendQuestionnaireDialog templateId={sendQ} apps={apps} status={qStatus} onCancel={() => setSendQ(null)}
         onNewApp={(name) => addApp(name, "Client application (questionnaire sent)", "", [])}
         onSent={(id, name) => { refreshQ(); setAppId(id); note(`Questionnaire for "${name}" prepared. Email the downloaded file to the client.`); }} />}
+      {adminOpen && isAdmin && <AdminWindow apps={apps} onClose={() => setAdminOpen(false)} />}
       {reviewQ && <ReviewQuestionnaireDialog apps={apps} status={qStatus} initialAppId={reviewQ.appId} canEdit={canAssess} isAdmin={qAdmin} onClose={() => setReviewQ(null)} onChanged={refreshQ}
         onWebScan={(id, plan) => { if (!plan.webScan) return; setReviewQ(null); setAppId(id); setWebPrefill({ appId: id, urls: plan.webScan.urls, timing: plan.webScan.timing, librariesAllowed: plan.webScan.librariesAllowed }); setWebScan(true); }} />}
       {editorQ && <QuestionnaireEditorDialog start={editorQ.start} editingId={editorQ.editingId} onClose={() => setEditorQ(null)} onSaved={() => { refreshTemplates(); note("Questionnaire saved."); }} />}

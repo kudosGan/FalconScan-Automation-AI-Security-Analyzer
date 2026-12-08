@@ -110,7 +110,6 @@ export default function AdminPanel({ apps }: { apps: Application[] }) {
   const [tab, setTab] = useState<"users" | "audit" | "access">("users");
   return (
     <div className="pane-pad admin-pane">
-      <h3>Administration</h3>
       <div className="subtabs">
         <button className={tab === "users" ? "on" : ""} onClick={() => setTab("users")}>Users</button>
         <button className={tab === "access" ? "on" : ""} onClick={() => setTab("access")}>Directory &amp; access</button>
