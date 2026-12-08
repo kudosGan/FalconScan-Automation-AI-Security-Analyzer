@@ -13,6 +13,7 @@ import dispatch
 import enterprise
 import fixer
 import rpascan  # noqa: F401  (registers the RPA rule guidance)
+import sbom
 import gate
 import pdf
 import scanner
@@ -169,6 +170,20 @@ def report_pdf(req: PdfRequest):
         raise HTTPException(413, str(e))
     except RuntimeError as e:
         raise HTTPException(501, str(e))
+
+
+class SbomRequest(BaseModel):
+    name: str = ""
+    documents: list[dict]
+
+
+@app.post("/sbom")
+def software_parts_list(req: SbomRequest):
+    """A CycloneDX list of the libraries in an application's uploaded code. Nothing is sent outside."""
+    try:
+        return sbom.build(req.name, req.documents)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 def _log_site_checks(request: Request, files: list[UploadedFile]) -> None:

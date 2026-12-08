@@ -7,6 +7,8 @@ Two separate steps:
     NuGet) to api.osv.dev, and asks for the details of the problems found. No code, file names or paths are sent. An
     administrator can turn it off with FALCON_LIBRARY_LOOKUP=off, and keep private packages from being sent by listing
     the start of their names in FALCON_LIBRARY_PRIVATE_PREFIXES (for example "@mycompany/,MyCompany.").
+    When problems are found, it also downloads CISA's public list of vulnerabilities that attackers are known to be using, and
+    compares it here. Nothing about the project is sent to get that list. FALCON_KEV_LOOKUP=off turns only this part off.
 
 Packages that come from somewhere other than the public registries are left out. That cannot be recognised in every case, so
 use the prefix list for private package names. A clean result means OSV.dev lists nothing for the versions that were sent.
@@ -20,6 +22,12 @@ import urllib.request
 from urllib.parse import quote, urlsplit
 
 API = "https://api.osv.dev/v1"
+# CISA's own copy of the list on GitHub. The one on www.cisa.gov refuses requests from programs like this one.
+EXPLOITED_LIST = "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json"
+EXPLOITED_KEEP_SECONDS = 6 * 3600
+MAX_EXPLOITED_BYTES = 20 * 1024 * 1024
+CVE = re.compile(r"^CVE-\d{4}-\d{4,10}$")
+_exploited: tuple[float, frozenset] | None = None
 USER_AGENT = "FalconScan-LibraryCheck/1.0"
 MAX_PACKAGES = 3000
 MAX_LOCK_BYTES = 8 * 1024 * 1024
@@ -114,6 +122,7 @@ class Collector:
     def __init__(self):
         self.found: set[tuple[str, str, str]] = set()
         self.private: set[str] = set()
+        self.held: set[tuple[str, str, str]] = set()    # private packages: listed in the parts list, never looked up
         self.private_scopes: set[str] = set()
         self.problems: list[str] = []
 
@@ -123,6 +132,7 @@ class Collector:
             return                                    # ranges, variables and addresses are not exact versions
         if not public:
             self.private.add(name)
+            self.held.add((ecosystem, name, version))
         else:
             self.found.add((ecosystem, name, version))
 
@@ -152,7 +162,8 @@ class Collector:
         problems = list(self.problems)
         if len(found) > MAX_PACKAGES:
             problems.append(f"{len(found) - MAX_PACKAGES} packages are over the limit of {MAX_PACKAGES}")
-        return {"packages": [list(p) for p in found[:MAX_PACKAGES]], "privatePackages": len(private), "packageProblems": problems}
+        held = sorted(self.held | (self.found - set(found)))
+        return {"packages": [list(p) for p in found[:MAX_PACKAGES]], "privateList": [list(p) for p in held[:MAX_PACKAGES]], "privatePackages": len(private), "packageProblems": problems}
 
 
 # ---- the lookup -------------------------------------------------------------------------------------------------------------
@@ -164,23 +175,46 @@ def private_prefixes() -> tuple[str, ...]:
     return tuple(p.strip().lower() for p in os.environ.get("FALCON_LIBRARY_PRIVATE_PREFIXES", "").split(",") if p.strip())
 
 
-def _call(url: str, payload: dict | None = None) -> dict:
-    """One request to OSV.dev. Redirects to another host are refused."""
+def _call(url: str, payload: dict | None = None, limit: int = MAX_RESPONSE) -> dict:
+    """One request to OSV.dev or CISA. Redirects to another host are refused."""
+    host = urlsplit(url).hostname
     request = urllib.request.Request(url, data=None if payload is None else json.dumps(payload).encode("utf-8"),
                                      headers={"User-Agent": USER_AGENT, "Content-Type": "application/json", "Accept": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
-            if urlsplit(response.geturl()).hostname != urlsplit(API).hostname:
-                raise LookupError_("OSV.dev redirected the request elsewhere")
-            body = response.read(MAX_RESPONSE + 1)
-        if len(body) > MAX_RESPONSE:
+            if urlsplit(response.geturl()).hostname != host:
+                raise LookupError_(f"{host} redirected the request elsewhere")
+            body = response.read(limit + 1)
+        if len(body) > limit:
             raise LookupError_("the answer was larger than the limit")
         data = json.loads(body)
         if not isinstance(data, dict):
             raise LookupError_("the answer was not in the expected form")
         return data
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise LookupError_(f"OSV.dev could not be reached or gave an unreadable answer ({type(e).__name__})")
+        raise LookupError_(f"{host} could not be reached or gave an unreadable answer ({type(e).__name__})")
+
+
+def _download_exploited() -> dict:
+    return _call(EXPLOITED_LIST, limit=MAX_EXPLOITED_BYTES)
+
+
+def exploited_cves() -> frozenset:
+    """The CVE numbers on CISA's Known Exploited Vulnerabilities list, kept for a few hours."""
+    global _exploited
+    if _exploited and time.monotonic() - _exploited[0] < EXPLOITED_KEEP_SECONDS:
+        return _exploited[1]
+    entries = _download_exploited().get("vulnerabilities")
+    found = frozenset(str(e.get("cveID")) for e in entries if isinstance(e, dict) and CVE.match(str(e.get("cveID")))) if isinstance(entries, list) else frozenset()
+    if not found:
+        raise LookupError_("the list was not in the expected form")
+    _exploited = (time.monotonic(), found)
+    return found
+
+
+def _cves(record: dict, vuln_id: str) -> list[str]:
+    aliases = record.get("aliases")
+    return [x for x in [vuln_id, *(aliases if isinstance(aliases, list) else [])] if isinstance(x, str) and CVE.match(x)]
 
 
 def _clean(text, limit: int) -> str:
@@ -239,13 +273,24 @@ def lookup(packages: list) -> dict:
             records[vuln_id] = _call(f"{API}/vulns/{quote(vuln_id, safe='')}")
         except LookupError_:
             pass                                        # the problem is still reported, with its rating shown as unknown
+    exploited, exploited_list = frozenset(), "checked"
+    if os.environ.get("FALCON_KEV_LOOKUP", "").strip().lower() == "off":
+        exploited_list = "off"
+    elif hits:
+        try:
+            exploited = exploited_cves()
+        except LookupError_ as e:
+            exploited_list = str(e)
     findings = []
     for (ecosystem, name, version), ids in hits:
         rated = [_severity(records.get(i, {}), i) for i in ids]
         known = [s for s in rated if s]
-        issues = [{"id": i, "summary": _clean(records.get(i, {}).get("summary", ""), 120),
-                   "fixed": _fixed_in(records.get(i, {}), ecosystem, name)} for i in ids]
+        issues = [{"id": i, "summary": _clean(records.get(i, {}).get("summary", ""), 120), "fixed": _fixed_in(records.get(i, {}), ecosystem, name),
+                   "exploited": [c for c in _cves(records.get(i, {}), i) if c in exploited]} for i in ids]
+        issues.sort(key=lambda x: not x["exploited"])            # the ones being used by attackers are shown first
+        used = sorted({c for x in issues for c in x["exploited"]})
         findings.append({"system": ecosystem, "name": name, "version": version,
-                         "severity": min(known, key=("High", "Medium", "Low").index) if known else "Medium",
+                         "severity": "High" if used else min(known, key=("High", "Medium", "Low").index) if known else "Medium", "exploited": used,
                          "unrated": len(rated) - len(known), "issues": issues, "malicious": any(i.startswith("MAL-") for i in ids)})
-    return {"sent": len(send), "heldBack": len(valid) - len(send), "findings": findings}
+    unmatched = len({i for _, ids in hits for i in ids if i not in records and not CVE.match(i) and not i.startswith("MAL-")})
+    return {"sent": len(send), "heldBack": len(valid) - len(send), "findings": findings, "exploitedList": exploited_list, "unmatched": unmatched}

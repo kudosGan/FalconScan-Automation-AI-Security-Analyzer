@@ -332,7 +332,12 @@ Exact versions come from `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `pa
 `bun` lock files are not read. Packages that a lock file or `.npmrc` shows coming from a private registry are held back, but that cannot
 always be recognised: list private name prefixes in `FALCON_LIBRARY_PRIVATE_PREFIXES` (for example `@mycompany/,MyCompany.`).
 `FALCON_LIBRARY_LOOKUP=off` turns the lookup off for the whole server. If a chosen check cannot finish, it is reported as a High finding,
-so it does not pass quietly. No finding means OSV.dev listed nothing for the versions sent. It does not show whether your code uses the
+so it does not pass quietly.
+When problems are found, the server also downloads CISA's public
+[Known Exploited Vulnerabilities list](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and compares it locally. It is downloaded from CISA's own repository on GitHub
+(`raw.githubusercontent.com`). A match is
+shown as **High**, "Library flaw that attackers are already using": fix it first. No mark does not mean a flaw is safe to leave.
+`FALCON_KEV_LOOKUP=off` turns only this comparison off. No finding means OSV.dev listed nothing for the versions sent. It does not show whether your code uses the
 affected part, and does not cover container images or operating system packages.
 
 **Safe penetration checks** (`PT-*` rules) are separate: **Scan ▸ Safe penetration check…**. Unlike everything else, they send test

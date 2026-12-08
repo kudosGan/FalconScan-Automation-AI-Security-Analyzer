@@ -54,7 +54,7 @@ def needed_role(method: str, path: str) -> str:
         return "admin"
     if path.startswith(("/auth/", "/environments")):
         return "assessor"                       # Power Platform sign-in and tenant listing
-    if path.startswith("/account/") or (method, path) == ("POST", "/report/pdf"):
+    if path.startswith("/account/") or (method, path) in (("POST", "/report/pdf"), ("POST", "/sbom")):
         return "viewer"
     if (method, path) == ("POST", "/data/report-events"):
         return "viewer"                         # viewers may export reports, and that is recorded
@@ -558,7 +558,7 @@ def data_bootstrap(request: Request):
     return access.filter_bootstrap(store.bootstrap(), me(request))
 
 
-REPORTS = ("html", "print", "csv", "sarif", "poam", "saa", "executive", "json")
+REPORTS = ("html", "print", "csv", "sarif", "poam", "saa", "executive", "json", "sbom")
 
 
 @data.post("/data/report-events")

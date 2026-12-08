@@ -440,13 +440,28 @@ def _check_libraries(content: dict, add, steps: list) -> str:
         more = f" and {len(f['issues']) - 4} more" if len(f["issues"]) > 4 else ""
         note = (" OSV.dev reports this package as malicious: treat it as a possible incident." if f["malicious"] else "")
         note += f" {f['unrated']} of these have no severity rating here." if f["unrated"] else ""
-        add(f["severity"], "WEB-LIB-001", "Library with a known vulnerability",
-            f"{f['name']} {f['version']} ({f['system']}): {'; '.join(shown)}{more}.{note}", "libraries", ["libraries", f["system"], f["name"], f["version"]])
+        first = (f"FIX FIRST: attackers are already using {_listed(f['exploited'], 4)} (CISA Known Exploited Vulnerabilities list). "
+                 if f["exploited"] else "")
+        add(f["severity"], "WEB-LIB-001", "Library flaw that attackers are already using" if first else "Library with a known vulnerability",
+            f"{first}{f['name']} {f['version']} ({f['system']}): {'; '.join(shown)}{more}.{note}", "libraries", ["libraries", f["system"], f["name"], f["version"]])
     private = (content.get("privatePackages") or 0) + got["heldBack"]
     if problems:
         incomplete(f"Some package information was not read: {_listed(problems)}.", "Medium")
+    used = sum(1 for f in got["findings"] if f["exploited"])
+    listed = ""
+    if got["findings"]:
+        if got["exploitedList"] == "checked":
+            listed = f"; {used} with a flaw on CISA's known-exploited list"
+            if got["unmatched"]:
+                listed += f" ({got['unmatched']} problem(s) had no details, so could not be compared)"
+        elif got["exploitedList"] == "off":
+            listed = "; CISA's known-exploited list is turned off on this server"
+        else:
+            listed = "; CISA's known-exploited list was NOT checked"
+            incomplete(f"The problems found could not be compared with CISA's known-exploited list: {got['exploitedList']}. "
+                       "A finding with no 'attackers are already using' mark may still be one.", "Medium")
     return (f"{got['sent']} package version(s) looked up in OSV.dev on {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}; "
-            f"{len(got['findings'])} with known issues" + (f"; {private} private package(s) not sent" if private else ""))
+            f"{len(got['findings'])} with known issues{listed}" + (f"; {private} private package(s) not sent" if private else ""))
 
 
 # ---- checking a running site ------------------------------------------------------------------------------------------------

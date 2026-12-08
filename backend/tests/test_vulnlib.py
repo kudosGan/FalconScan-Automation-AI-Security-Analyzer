@@ -71,6 +71,14 @@ def osv(monkeypatch):
         "summary": "Made-up flaw\nsecond line", "database_specific": {"severity": "CRITICAL"},
         "affected": [{"package": {"ecosystem": "npm", "name": "left-lib"}, "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": "1.0.1"}]}]}]}})
     monkeypatch.setattr(vulnlib, "_call", fake)
+    monkeypatch.delenv("FALCON_KEV_LOOKUP", raising=False)
+    monkeypatch.setattr(vulnlib, "_exploited", None)
+    fake.exploited, fake.downloads = ["CVE-2020-0001"], 0
+
+    def cisa():
+        fake.downloads += 1
+        return {"vulnerabilities": [{"cveID": c} for c in fake.exploited]}
+    monkeypatch.setattr(vulnlib, "_download_exploited", cisa)
     return fake
 
 
@@ -149,6 +157,46 @@ def test_missing_details_still_report_the_problem(osv, monkeypatch):
     monkeypatch.setattr(vulnlib, "_call", partly)
     found, _ = lib_findings(project({"package-lock.json": LOCK_V3}, libraryLookup=True))
     assert found[0]["ruleId"] == "WEB-LIB-001" and "no severity rating" in found[0]["detail"]
+
+
+def test_a_flaw_attackers_are_using_is_marked_and_made_high(osv):
+    osv.records["GHSA-aaaa-bbbb-cccc"].update(aliases=["CVE-2026-12345"], database_specific={"severity": "LOW"})
+    osv.exploited = ["CVE-2026-12345"]
+    found, result = lib_findings(project({"package-lock.json": LOCK_V3}, libraryLookup=True))
+    assert [(f["severity"], f["title"]) for f in found] == [("High", "Library flaw that attackers are already using")]
+    assert found[0]["detail"].startswith("FIX FIRST") and "CVE-2026-12345" in found[0]["detail"]
+    assert "1 with a flaw on CISA" in result["metadata"]["Library vulnerabilities"]
+
+
+def test_the_marked_finding_keeps_its_identity_for_triage(osv):
+    before, _ = lib_findings(project({"package-lock.json": LOCK_V3}, libraryLookup=True))
+    osv.records["GHSA-aaaa-bbbb-cccc"]["aliases"] = ["CVE-2020-0001"]
+    after, _ = lib_findings(project({"package-lock.json": LOCK_V3}, libraryLookup=True))
+    assert (before[0]["ruleId"], before[0]["jsonPath"]) == (after[0]["ruleId"], after[0]["jsonPath"])
+
+
+def test_a_list_that_cannot_be_read_is_said_so(osv, monkeypatch):
+    def fail():
+        raise vulnlib.LookupError_("www.cisa.gov could not be reached")
+    monkeypatch.setattr(vulnlib, "_download_exploited", fail)
+    found, result = lib_findings(project({"package-lock.json": LOCK_V3}, libraryLookup=True))
+    assert sorted((f["ruleId"], f["severity"]) for f in found) == [("WEB-LIB-001", "High"), ("WEB-LIB-002", "Medium")]
+    assert "NOT checked" in result["metadata"]["Library vulnerabilities"]
+
+
+def test_the_list_is_fetched_only_when_needed_and_can_be_turned_off(osv, monkeypatch):
+    content = project({"package-lock.json": LOCK_V3}, libraryLookup=True)
+    lib_findings(content)
+    lib_findings(content)
+    assert osv.downloads == 1                                    # kept for later scans
+    monkeypatch.setattr(vulnlib, "_exploited", None)
+    monkeypatch.setenv("FALCON_KEV_LOOKUP", "off")
+    _, result = lib_findings(content)
+    assert osv.downloads == 1 and "turned off" in result["metadata"]["Library vulnerabilities"]
+    monkeypatch.delenv("FALCON_KEV_LOOKUP")
+    osv.vulnerable.clear()
+    lib_findings(content)
+    assert osv.downloads == 1                                    # nothing found, nothing to compare
 
 
 def test_command_line_option(osv, tmp_path, capsys):

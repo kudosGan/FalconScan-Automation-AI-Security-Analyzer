@@ -407,6 +407,20 @@ Its saved assessments stay in My Assessments.`)) return;
     note("POA&M exported (open findings only)."); reportEvent("poam");
   };
 
+  // The parts list belongs to the application's uploaded code, not to one assessment.
+  const webCode = (app?.flows ?? []).map((f) => f.content as unknown as { format?: string }).filter((c) => c.format === "web-source");
+  const exportSbom = async () => {
+    if (!app) return;
+    setBottomTab("console");
+    try {
+      const got = await api.sbom(app.name, webCode);
+      download(`falconscan-sbom-${app.name.replace(/[^\w.-]+/g, "_")}.cdx.json`, JSON.stringify(got.bom, null, 2), "application/json");
+      got.notes.forEach((n) => note(`WARNING: ${n}`));
+      note(`Software parts list saved: ${got.components} librar${got.components === 1 ? "y" : "ies"} (CycloneDX). It can be incomplete.`);
+      if (serverMode) api.reportEvent("sbom", app.id, "").catch((e) => note(`The export was not recorded in the audit log: ${e.message}`));
+    } catch (e) { note(`ERROR: no parts list was made: ${(e as Error).message}`); }
+  };
+
   // ---- actions behind the menus ----
   const goTab = (t: CenterTab) => { setPerspective("configuration"); setCenterTab(t); };
   const showBottom = (t: BottomTab) => { setBottomTab(t); if (perspective === "analysis" || perspective === "dashboard") setPerspective("triage"); };
@@ -483,12 +497,13 @@ Its saved assessments stay in My Assessments.`)) return;
       { icon: "▫", label: "Close Assessment", disabled: !record, onClick: () => { setAssessmentId(null); setFinding(null); goTab("assessments"); } },
       { icon: "💾", label: "Save Assessment As… (JSON)", disabled: !record, onClick: exportAssessment, hint: "Assessments are saved automatically. This downloads a copy." },
       { separator: true },
-      { icon: "📄", label: "Reports", disabled: history.length === 0, items: [
+      { icon: "📄", label: "Reports", disabled: history.length === 0 && webCode.length === 0, items: [
         { label: "SA&A Assessment Report…", disabled: !record, onClick: () => setSaaOpen(true) },
-        { label: "Executive Summary (PDF)…", onClick: () => setExecOpen(true) },
+        { label: "Executive Summary (PDF)…", disabled: history.length === 0, onClick: () => setExecOpen(true) },
         { label: "Export POA&M (CSV)…", disabled: !record, onClick: exportPoam },
         { label: "Export Report (CSV)…", disabled: !record, onClick: exportCsv },
         { label: "Export Report (HTML / PDF)…", disabled: !record, onClick: exportHtml },
+        { label: "Software Parts List (SBOM)…", disabled: webCode.length === 0, onClick: exportSbom, hint: "The libraries in the selected web application's code, as a CycloneDX file" },
       ] },
       { separator: true },
       { label: "Exit", onClick: () => nav("/") },

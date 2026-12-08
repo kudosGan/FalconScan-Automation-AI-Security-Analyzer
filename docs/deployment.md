@@ -53,7 +53,7 @@ before updating: new versions add database columns on start, and going back to a
 ## Without internet access
 
 Scanning uploaded files works without the internet. These parts need it, and stay off or fail visibly without it: the library check
-(OSV.dev), website checks of outside sites, Power Platform import, GitHub sign-in, and Jira or Azure DevOps tickets. Installing needs
+(OSV.dev, with CISA's known-exploited list), website checks of outside sites, Power Platform import, GitHub sign-in, and Jira or Azure DevOps tickets. Installing needs
 package downloads, so prepare the packages or the container image on a connected computer.
 
 ## Sign-in with Active Directory or LDAP

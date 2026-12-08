@@ -46,6 +46,8 @@ export const api = {
     if (!r.ok) throw await failure(r);
     return r.blob();
   },
+  /** A CycloneDX list of the libraries in the uploaded code. Nothing leaves the server. */
+  sbom: (name: string, documents: unknown[]) => request<{ bom: unknown; components: number; notes: string[] }>("/sbom", { method: "POST", ...json({ name, documents }) }),
   extractWeb: (filename: string, contentBase64: string) =>
     request<SolutionFlows>("/web/extract", { method: "POST", ...json({ filename, contentBase64 }) }),
   extractSolution: (filename: string, contentBase64: string) =>

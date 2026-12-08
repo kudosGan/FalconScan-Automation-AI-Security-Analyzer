@@ -100,7 +100,7 @@ export default function WebScanDialog({ apps, selectedId, canRepeat, onCancel, o
               <>
                 <label className="web-confirm"><input type="checkbox" checked={libraries} onChange={(e) => setLibraries(e.target.checked)} />
                   Check libraries for known vulnerabilities</label>
-                <p className="muted">If ticked, package names, versions and the package system are sent to OSV.dev, an outside vulnerability database. Your code is not sent. The choice is saved with the code, so later scans and repeats send them again. Do not tick it if your package names are confidential.</p>
+                <p className="muted">If ticked, package names, versions and the package system are sent to OSV.dev, an outside vulnerability database. Your code is not sent. If problems are found, the server also downloads CISA's public list of flaws attackers are using, to mark them. The choice is saved with the code, so later scans and repeats send them again. Do not tick it if your package names are confidential.</p>
               </>
             )}
           </fieldset>
