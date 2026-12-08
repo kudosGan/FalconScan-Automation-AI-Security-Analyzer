@@ -11,7 +11,7 @@ const platforms: { title: string; status: string; text: string }[] = [
   { title: "Model-driven apps", status: "Active", text: "Power Platform solutions: security roles, sensitive columns, auditing, form scripts, plug-in registration and environment variables." },
   { title: "UiPath", status: "Active", text: "project.json, .xaml workflows and .nupkg packages: credentials, insecure calls, logging and dependencies." },
   { title: "n8n and Make", status: "Active", text: "Workflow exports: open webhooks, hard-coded secrets, plain HTTP, disabled TLS checks, shell and code steps, SQL built from data and AI services." },
-  { title: "Web applications", status: "Basic checks", text: "Web, Node and .NET code checked for secrets, risky API use, SQL injection patterns and possible backdoors, plus package, known-vulnerable-library (optional) and build pipeline checks, and read-only checks of running sites." },
+  { title: "Web applications", status: "Basic checks", text: "Web, Node and .NET code checked for secrets, risky API use, SQL injection patterns and possible backdoors, plus API description files, package and build pipeline checks, an optional known-vulnerable-library check that marks flaws attackers are using, a software parts list (SBOM) and read-only checks of running sites." },
   { title: "MCP servers and AI agents", status: "Active", text: "MCP configs and agent definitions: risky tools, auto-approval, exposed secrets and unsafe prompts." },
   { title: "Automation Anywhere and Blue Prism", status: "Basic checks", text: "Exports are scanned for secrets and plain-HTTP addresses. Vendor-specific rules are not yet built." },
 ];
@@ -26,7 +26,7 @@ const risks: { icon: IconName; title: string; text: string }[] = [
 const needs: { icon: IconName; title: string; text: string }[] = [
   { icon: "link", title: "Release gate", text: "A command-line check that stops a release when blocking findings remain. Waivers need a reason and an expiry." },
   { icon: "puzzle", title: "Fix guidance and auto-fix", text: "Each finding explains the fix. A few mechanical problems can be corrected in a copy of the file." },
-  { icon: "chart", title: "Assessment reports", text: "SA&A report, POA&M spreadsheet, executive summary and PDF, ready to send." },
+  { icon: "chart", title: "Assessment reports", text: "SA&A report, POA&M spreadsheet, executive summary and PDF, with indicative links to NIST, ISO 27001, SOC 2, CIS, PCI DSS and HIPAA controls." },
   { icon: "search", title: "Shared workspace", text: "Sign-in with roles, an audit log, scheduled scans and tickets in Jira or Azure DevOps." },
 ];
 
