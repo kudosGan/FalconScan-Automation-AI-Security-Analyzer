@@ -340,6 +340,7 @@ input to a running site. All of these must be true: an administrator listed the 
 matching verification line; the environment is **Development or Test**; and you confirm that run. Only the pages you list (up to 10, with a
 query parameter) are requested, with GET and a pause between requests, at most 80 requests. Pages whose names suggest a change are
 skipped. The three probes look for input put into a page unescaped, a database error after one quote, and redirects to another site.
+Where a parameter looks like it holds an address, the redirect probe also tries up to three disguised outside addresses.
 Nothing is crawled, extracted or changed on purpose, but **a GET can still change data on a badly built site**, so use a test
 copy with made-up data. Saved scans, schedules and the release gate never start these checks. Save each run's results in their own
 application. This is a limited test, not a penetration test by a person. It has been tried only against practice sites made by its tests.

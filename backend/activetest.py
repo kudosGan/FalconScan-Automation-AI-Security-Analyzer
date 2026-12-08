@@ -46,7 +46,10 @@ MAX_PAGES = 10
 MAX_PARAMETERS = 5
 MAX_REQUESTS = 80
 MAX_SECONDS = 180
-REDIRECT_PROBE = "https://falconscan-redirect-check.invalid/probe"
+REDIRECT_HOST = "falconscan-redirect-check.invalid"      # .invalid is reserved, so this address can never exist
+REDIRECT_PROBE = f"https://{REDIRECT_HOST}/probe"
+# Parameter names that usually say where to go next.
+GOES_SOMEWHERE = re.compile(r"(?i)redirect|return|url|uri|next|dest|continue|goto|target|forward|callback|^(to|go|back|link|out)$")
 # Words that suggest a visit does something. Such pages and parameters are never requested.
 CHANGES_THINGS = re.compile(r"(?i)delete|remove|destroy|drop|purge|erase|reset|revoke|disable|deactivate|enable|activate|approve|reject|cancel|confirm|"
                             r"log-?out|sign-?out|unsubscribe|pay|purchase|checkout|order/submit|transfer|send|invite|create|update|insert|upload|import|run|exec|restart|shutdown")
@@ -151,6 +154,28 @@ def _with(address: str, params: list, index: int, value: str) -> str:
     return f"{address}?{urlencode(changed)}"
 
 
+def _redirect_probes(site: str, parameter: str, value: str) -> list[str]:
+    """Outside addresses to try. The plain one always; disguised ones only where the parameter looks like it holds an address,
+    because many sites check the address in a way that can be fooled."""
+    given = urlsplit(value)
+    address = given.scheme in ("http", "https") and bool(given.hostname)
+    if not (address or value.startswith("/") or GOES_SOMEWHERE.search(parameter)):
+        return [REDIRECT_PROBE]
+    trusted = given.hostname if address else urlsplit(site).hostname
+    return [REDIRECT_PROBE,
+            f"//{REDIRECT_HOST}/probe",                              # passes "has to start with /"
+            f"https://{trusted}.{REDIRECT_HOST}/probe",              # passes "has to start with https://our-name"
+            *([f"{REDIRECT_PROBE}?keep={value}"] if value else [])]  # passes "has to contain an approved address"
+
+
+def _leaves_for_probe(response: dict, address: str) -> bool:
+    """Only the redirect header is read; the address in it is never visited."""
+    if response["status"] not in (301, 302, 303, 307, 308):
+        return False
+    host = urlsplit(urljoin(address, webfetch.header(response, "location"))).hostname or ""
+    return host == REDIRECT_HOST or host.endswith("." + REDIRECT_HOST)
+
+
 def _gate(url: str, environment: str, confirmed: bool) -> str:
     """The checks that come before anything is sent. Returns the site."""
     if environment not in ENVIRONMENTS:
@@ -242,11 +267,12 @@ def run(url: str, pages: list[str], environment: str, confirmed: bool, sign_in: 
                     add("High", "PT-SQL-001", "A quote in the input causes a database error",
                         f"Adding one quote to {label} made the page show a database error, which suggests the value is built into a query. "
                         "Confirm it in the code; nothing was read from the database.", sid, [path, parameter, "sql"])
-                sent = visitor.get(_with(address, params, i, REDIRECT_PROBE))
-                location = webfetch.header(sent, "location")
-                if sent["status"] in (301, 302, 303, 307, 308) and urlsplit(urljoin(address, location)).hostname == urlsplit(REDIRECT_PROBE).hostname:
-                    add("Medium", "PT-REDIR-001", "A parameter can send visitors to another website",
-                        f"{label[0].upper() + label[1:]} made the site redirect to an address on another website.", sid, [path, parameter, "redirect"])
+                for attempt, probe in enumerate(_redirect_probes(site, parameter, value)):
+                    if _leaves_for_probe(visitor.get(_with(address, params, i, probe)), address):
+                        how = " The outside address had to be disguised, so the site checks it, but the check can be fooled." if attempt else ""
+                        add("Medium", "PT-REDIR-001", "A parameter can send visitors to another website",
+                            f"{label[0].upper() + label[1:]} made the site redirect to an address on another website.{how}", sid, [path, parameter, "redirect"])
+                        break
                 tested += 1
             except webfetch.FetchError as e:
                 failed.append(f"{label} ({e})")

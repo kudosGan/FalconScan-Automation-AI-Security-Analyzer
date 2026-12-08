@@ -15,6 +15,15 @@ from test_enterprise import secure, signin  # noqa: F401  (secure is a fixture)
 KEY = "panda-test-key-0123456789"
 
 
+ALLOWED = "https://partner.example.invalid/shop"
+CHECKS = {
+    "/contains": lambda to: ALLOWED in to,
+    "/starts": lambda to: to.startswith("https://partner.example.invalid"),
+    "/slash": lambda to: to.startswith("/"),
+    "/exact": lambda to: to == ALLOWED,
+}
+
+
 class Site:
     def __init__(self, safe=False, proof=True):
         self.safe, self.proof, self.seen = safe, proof, []
@@ -38,6 +47,14 @@ class Site:
                     target = "/home" if site.safe else query.get("next", "/home")
                     self.send_response(302)
                     self.send_header("Location", target)
+                    self.end_headers()
+                    return None
+                if parts.path in CHECKS:                          # a redirect with a check that can be fooled
+                    to = query.get("to", "")
+                    if not CHECKS[parts.path](to):
+                        return self.answer(406, "<html>not allowed</html>")
+                    self.send_response(302)
+                    self.send_header("Location", to)
                     self.end_headers()
                     return None
                 if parts.path == "/api":
@@ -99,6 +116,24 @@ def test_the_three_probes_find_the_weak_site_with_get_only(make):
     assert {m for m, _ in site.seen} == {"GET"} and len(site.seen) <= activetest.MAX_REQUESTS
     assert result["testedParameters"] == 4 and "shoes" not in json.dumps(result["steps"])
     assert all(f["fix"] and f["alternative"] for f in result["findings"])
+
+
+@pytest.mark.parametrize("page", [f"/contains?to={ALLOWED}", f"/starts?to={ALLOWED}", "/slash?to=/home"])
+def test_a_redirect_check_that_can_be_fooled_is_found(make, page):
+    site = make()
+    result = run(site, [page])
+    assert found(result) == [("PT-REDIR-001", "Medium")]
+    assert "disguised" in result["findings"][0]["detail"] and {m for m, _ in site.seen} == {"GET"}
+
+
+def test_a_redirect_to_a_fixed_list_is_not_reported(make):
+    assert found(run(make(), [f"/exact?to={ALLOWED}"])) == []
+
+
+def test_disguised_addresses_are_tried_only_where_a_redirect_is_likely(make):
+    site = make(safe=True)
+    run(site, ["/search?q=shoes"])
+    assert len(site.seen) == 5          # proof, the page, and one request for each of the three probes
 
 
 def test_a_safe_site_has_no_findings(make):
