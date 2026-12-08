@@ -1,6 +1,7 @@
 import "./SaaReportDialog.css";
 import "./NewApplicationWizard.css";
 import { useState } from "react";
+import { useSession } from "../../context/SessionContext";
 import type { SaaMeta } from "../../lib/saaReport";
 import { FRAMEWORKS } from "../../lib/controls";
 
@@ -19,19 +20,22 @@ type Props = {
 };
 
 const KEY = "falconscan.saa";
-const load = (): Partial<SaaMeta> => { try { return JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { return {}; } };
+const load = (): Partial<SaaMeta> & { assessorFor?: string } => { try { return JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { return {}; } };
 
 /** Who the report is for. The people and organization are remembered; the system name follows the assessment. */
 export default function SaaReportDialog({ defaultSystem, onOpen, onDownload, onPdf, onClose, title = "SA&A assessment report", systemLabel = "System / application", withScope = false, prefill }: Props) {
   const saved = load();
+  const { user } = useSession();
+  // A remembered name belongs to the account that typed it; anyone else starts with their own.
+  const assessor = (saved.assessorFor === user?.username && saved.assessor) || user?.displayName || "";
   const [m, setM] = useState<SaaMeta>({
-    system: prefill?.system || defaultSystem, organization: prefill?.organization || (saved.organization ?? ""), assessor: saved.assessor ?? "",
+    system: prefill?.system || defaultSystem, organization: prefill?.organization || (saved.organization ?? ""), assessor,
     authorizingOfficial: prefill?.authorizingOfficial || (saved.authorizingOfficial ?? ""), purpose: prefill?.purpose ?? "", detail: "full", highOnly: true,
     frameworks: prefill?.frameworks?.length ? prefill.frameworks : ["nist"],
   });
   const set = (k: keyof SaaMeta) => (e: { target: { value: string } }) => setM((c) => ({ ...c, [k]: e.target.value }));
   const remember = () => {
-    try { localStorage.setItem(KEY, JSON.stringify({ organization: m.organization, assessor: m.assessor, authorizingOfficial: m.authorizingOfficial })); }
+    try { localStorage.setItem(KEY, JSON.stringify({ organization: m.organization, assessor: m.assessor, assessorFor: user?.username, authorizingOfficial: m.authorizingOfficial })); }
     catch { /* storage full: ignore */ }
   };
   const go = (fn: (m: SaaMeta) => void) => () => { remember(); fn(m); onClose(); };
