@@ -95,7 +95,7 @@ export default function WebScanDialog({ apps, selectedId, canRepeat, onCancel, o
 
           <fieldset className="wiz-group"><legend>Source code (optional)</legend>
             <input type="file" accept=".zip" aria-label="Source code .zip" onChange={(e) => setZip(e.target.files?.[0] ?? null)} />
-            <p className="muted">A .zip of the project folder, including its pipeline files, lock file and any API description (OpenAPI or Swagger). Libraries and build output are skipped. Typed secrets are removed before anything is saved. The code is never run.</p>
+            <p className="muted">A .zip of the project folder, including its pipeline files, lock file, any API description (OpenAPI or Swagger) and cloud setup files (Terraform, Bicep, Kubernetes). Libraries and build output are skipped. Typed secrets are removed before anything is saved. The code is never run.</p>
             {zip && (
               <>
                 <label className="web-confirm"><input type="checkbox" checked={libraries} onChange={(e) => setLibraries(e.target.checked)} />

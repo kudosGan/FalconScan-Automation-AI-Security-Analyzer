@@ -23,6 +23,7 @@ import codesec
 import scanner
 import supplychain
 import apispec
+import cloudconf
 import vulnlib
 import webfetch
 from modeldriven import (JS_EVAL, JS_HTML, JS_POSTMESSAGE, JS_STORAGE, _lines, _listed, _secret_values, _strip_comments)
@@ -33,7 +34,7 @@ ENVIRONMENTS = ("Development", "Test", "Production")
 PHASES = ("Before release", "After release", "Routine check")
 HIDDEN = "***redacted***"
 
-TEXT_FILES = re.compile(r"(?i)(\.(js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|less|vue|svelte|cs|cshtml|sql)|(^|/)\.env(\.[\w.\-]+)?|(^|/)(next|vite)\.config\.\w+|(^|/)(package|vercel|netlify)\.json|(^|/)appsettings(\.[\w\-]+)?\.json|(^|/)(web|app)(\.\w+)?\.config|(^|/)netlify\.toml)$")
+TEXT_FILES = re.compile(r"(?i)(\.(js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|less|vue|svelte|cs|cshtml|sql|tf|tfvars|bicep|bicepparam)|(^|/)\.env(\.[\w.\-]+)?|(^|/)(next|vite)\.config\.\w+|(^|/)(package|vercel|netlify)\.json|(^|/)appsettings(\.[\w\-]+)?\.json|(^|/)(web|app)(\.\w+)?\.config|(^|/)netlify\.toml)$")
 # Build pipelines and package settings, read for the supply chain checks.
 SUPPLY_FILES = (supplychain.PIPELINE, supplychain.PACKAGE_SETTINGS, supplychain.PROJECT_FILE)
 # A secret typed into a pipeline or package settings file, which is not quoted the way program code is.
@@ -42,7 +43,7 @@ NPM_TOKEN = re.compile(r"""(?i)(?:_authToken|_auth|_password|npmAuthToken)\s*[=:
 NUGET_PASSWORD = re.compile(r"""(?i)key\s*=\s*"(?:ClearTextPassword|Password|apikey)"\s+value\s*=\s*"([^"%$]{4,300})\"""")
 # Program code in other languages is reported as not checked, so that it is never mistaken for code that passed.
 OTHER_CODE = re.compile(r"(?i)\.(py|php|phtml|java|kt|rb|go|rs|vb|fs|aspx|ascx|ashx|asmx|jsp|cfm|pl|swift|c|cpp)$")
-SKIP_DIRS = {"obj", "node_modules", ".next", ".git", "dist", "build", "out", "coverage", "vendor", ".vercel", ".cache", ".turbo", "__macosx"}
+SKIP_DIRS = {"obj", "node_modules", ".next", ".git", "dist", "build", "out", "coverage", "vendor", ".vercel", ".cache", ".turbo", ".terraform", "__macosx"}
 TEST_FILE = re.compile(r"(?i)(^|/)(__tests__|__mocks__|tests?|e2e|cypress)/|\.(test|spec|stories)\.\w+$|\.tests?/|(?-i:Tests?)\.cs$")
 BUILD_DIR = re.compile(r"(?i)^(dist|build)[-_]")          # such as dist-site or build_prod
 # Words joined by dashes, such as autocomplete="current-password" or a class name, are labels rather than credentials.
@@ -123,6 +124,7 @@ def _find_secrets(path: str, text: str) -> list[str]:
     """The literal credentials in one file."""
     found = [s for _, s in _secret_values(text)] + [m.group(1) for m in URL_PASSWORD.finditer(text) if not re.search(r"[$<{]|^\*+$", m.group(1))]
     found = [s for s in found if not LABEL.match(s)]
+    found += [s for s in cloudconf.secrets(path, text) if s != HIDDEN]
     base = path.rsplit("/", 1)[-1].lower()
     if supplychain.PIPELINE.search(path):
         found += [m.group(1) for m in PIPELINE_SECRET.finditer(text) if not re.match(r"(?i)(changeme|your[-_ ]|x{3,}|example|placeholder|todo|true|false|/run/secrets)", m.group(1))]
@@ -191,6 +193,9 @@ def _build(name: str, entries) -> dict:
             skipped_dirs.add(left_out)
             continue
         base, described = parts[-1].lower(), False
+        if cloudconf.STATE_FILE.search(path):
+            files.append({"path": path, "text": "", "stateFile": True})       # never read: it often holds secrets
+            continue
         if base in vulnlib.UNSUPPORTED_LOCKS:
             collector.problems.append(f"{path} is a lock file type that is not read")
         if base in vulnlib.LOCK_NAMES:
@@ -205,7 +210,7 @@ def _build(name: str, entries) -> dict:
             if OTHER_CODE.search(path):
                 unread.append({"path": path, "reason": "this programming language is not checked"})
                 continue
-            # Other .json and .yaml files are kept only when they describe an API.
+            # Other .json and .yaml files are kept only when they describe an API or are Kubernetes files.
             if not (apispec.SPEC_FILE.search(path) and base not in supplychain.LOCK_FILES):
                 continue
             if size > MAX_DESCRIPTION_BYTES:
@@ -216,9 +221,9 @@ def _build(name: str, entries) -> dict:
                 head = read().decode("utf-8-sig")
             except (UnicodeDecodeError, OSError, RuntimeError, zipfile.BadZipFile):
                 continue
-            if not apispec.is_description(path, head):
+            described = apispec.is_description(path, head)
+            if not described and not cloudconf.is_manifest(path, head):
                 continue
-            described = True
         if path.rsplit("/", 1)[-1].lower() in supplychain.LOCK_FILES:
             continue
         if size > (MAX_DESCRIPTION_BYTES if described else MAX_FILE_BYTES):
@@ -237,14 +242,15 @@ def _build(name: str, entries) -> dict:
         if len(files) >= MAX_FILES or total > MAX_TOTAL_BYTES:
             raise ValueError(f"The project has too much source to scan in one go (limit {MAX_FILES} files, {MAX_TOTAL_BYTES // (1024 * 1024)} MB). "
                              "Nothing was scanned. Zip one application or folder at a time.")
-        clean, secret_lines = _hide(text, _find_secrets(path, text))
+        clean, manifest_lines = cloudconf.hide_manifest_secrets(path, text)
+        clean, secret_lines = _hide(clean, _find_secrets(path, clean))
         clean, sign_in_lines = _hide_sign_in_passwords(clean)
-        secret_lines = sorted(set(secret_lines) | set(sign_in_lines))
+        secret_lines = sorted(set(secret_lines) | set(sign_in_lines) | set(manifest_lines))
         files.append({"path": path, "text": clean, **({"secretLines": secret_lines} if secret_lines else {})})
     notes = [{"file": u["path"], "reason": u["reason"]} for u in unread]
     notes += [{"file": f"{d}/", "reason": "libraries or build output, not scanned"} for d in sorted(skipped_dirs)]
     code = [f for f in files if not f["path"].lower().endswith((".json", ".config", ".npmrc", ".yarnrc", ".props", ".csproj", ".fsproj", ".vbproj"))
-            or apispec.is_description(f["path"], f["text"])]
+            or apispec.is_description(f["path"], f["text"]) or f.get("stateFile")]
     if not code:
         return {"flows": [], "skipped": notes, "warning": NOTHING_READ}
     safe = re.sub(r"[^\w .()\-]+", "_", name).strip(" .")[:80] or "web app"
@@ -297,6 +303,9 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None =
     base = low.rsplit("/", 1)[-1]
     text = f.get("text") or ""
     label = f"'{path}'"
+    if f.get("stateFile"):
+        cloudconf.state_file(label, add, sid, jp)
+        return
     if f.get("secretLines"):
         nums = f["secretLines"]
         add("High", "WEB-SEC-001", "Hard-coded secret in application code",
@@ -305,6 +314,9 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None =
         return                          # tests and bundled library code are checked for secrets only
     if apispec.is_description(path, text):
         apispec.check(label, path, text, add, sid, jp)
+        return
+    if cloudconf.handles(path, text) and not supplychain.PIPELINE.search(path):
+        cloudconf.check(label, path, text, add, sid, jp)
         return
     if base == "package.json":
         codesec.check_package(label, text, add, sid, jp)
@@ -751,9 +763,11 @@ FIXES = {
 FIXES.update(codesec.FIXES)
 FIXES.update(supplychain.FIXES)
 FIXES.update(apispec.FIXES)
+FIXES.update(cloudconf.FIXES)
 scanner.FIXES.update(FIXES)
 scanner.EXAMPLES.update(apispec.EXAMPLES)
-scanner.ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in apispec.ALTERNATIVES.items()})
+scanner.EXAMPLES.update(cloudconf.EXAMPLES)
+scanner.ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in {**apispec.ALTERNATIVES, **cloudconf.ALTERNATIVES}.items()})
 scanner.EXAMPLES.update(codesec.EXAMPLES)
 scanner.EXAMPLES.update(supplychain.EXAMPLES)
 scanner.EXAMPLES.update({

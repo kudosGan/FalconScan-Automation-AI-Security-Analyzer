@@ -331,6 +331,13 @@ keys or passwords taken in the address, and `http://` server addresses. Sign-in,
 reported as open. It reads only what the file says: a gateway may protect more, and the running API may not match the file. A file that
 cannot be read (including one that uses YAML aliases) is reported as not scanned.
 
+**Cloud setup files** (`WEB-CLOUD-*`). Terraform (`.tf`, `.tfvars`), Bicep and Kubernetes YAML in the uploaded code are checked for
+networks open to the whole internet, public storage or databases, encryption that is off or outdated, permission to do everything,
+powerful containers, images with no fixed version, and a Terraform state file (reported, and its contents are never read or saved).
+Typed passwords and every value in a Kubernetes `Secret` are hidden before saving. Only settings written plainly in a file are judged:
+values from variables, modules or templates are not followed, and a setting that is left out is not reported. ARM JSON templates,
+CloudFormation, Helm templates, JSON Kubernetes files and live cloud accounts are not checked.
+
 **Known vulnerable libraries** (`WEB-LIB-*`) are checked **only when you choose it**: the tick box in the web scan window, or
 `--check-libraries` with `--web-code`. Falcon Scan then sends **package names, versions and the package system (npm or NuGet)** to
 [OSV.dev](https://osv.dev), an outside vulnerability database. Code, file names and the application's name are not sent. The choice is saved
