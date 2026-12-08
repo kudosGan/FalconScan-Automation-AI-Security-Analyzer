@@ -44,7 +44,7 @@ export default function Landing() {
         <h1>{BRAND.name}</h1>
         <p className="tagline">{BRAND.tagline}</p>
         <p className="statement">{BRAND.statement}</p>
-        <p>Find risky triggers and tools, hard-coded secrets, insecure calls and governance gaps in your automations and AI agents, and fix them before they reach production.</p>
+        <p>Check automations, AI agents, web applications, API description files and cloud setup files for hard-coded secrets, insecure connections, risky actions and known library flaws. Get a fix for each finding, and reports for approval before go-live.</p>
         <AppLink className="btn big" to={cta.to}>{cta.text}</AppLink>{" "}
         <a className="btn big ghost" href="#platforms">See what it scans</a>{" "}
         <a className="btn big ghost" href={TUTORIAL_URL} target="_blank" rel="noopener noreferrer">Tutorial: learn Falcon Scan</a>

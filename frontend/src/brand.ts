@@ -4,5 +4,5 @@ export const TUTORIAL_URL = "https://kudosgan.github.io/falcon-scan-academy/";
 export const BRAND = {
   name: "Falcon Scan",
   tagline: "Automation & AI Security Analyzer",
-  statement: "Scan the automation. Understand the risk. Secure the workflow.",
+  statement: "Scan before you release. Understand the risk. Fix what matters.",
 };
