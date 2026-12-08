@@ -51,7 +51,7 @@ export function toPoamCsv(record: ScanRecord, rows: FindingRow[], issueOf: Issue
     "Recommended remediation", "Responsible party", "Resources required", "Scheduled completion date", "Milestones", "Comments", "Date detected", "Assessment ID"];
   const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const lines = ordered(rows).filter(({ r }) => isOpen(issueOf(r).status)).map(({ r, id }) =>
-    [id.replace("F-", "POAM-"), r.type, r.detail, r.ruleId, r.cwe, r.owasp, r.lcnc || ruleOf.get(r.ruleId)?.lcnc, ...FRAMEWORKS.map((f) => (r.controls ?? ruleOf.get(r.ruleId)?.controls)?.[f.key].join(" ") ?? ""), r.severity, r.sink, r.source, issueOf(r).status,
+    [id.replace("F-", "POAM-"), r.type, r.detail, r.ruleId, r.cwe, r.owasp, r.lcnc || ruleOf.get(r.ruleId)?.lcnc, ...FRAMEWORKS.map((f) => (r.controls ?? ruleOf.get(r.ruleId)?.controls)?.[f.key]?.join(" ") ?? ""), r.severity, r.sink, r.source, issueOf(r).status,
       r.fix.map((t, n) => `${n + 1}. ${t}`).join(" "), "", "", "", "", issueOf(r).comment, record.createdAt.slice(0, 10), record.id].map(q).join(","));
   return "﻿" + [head.map(q).join(","), ...lines].join("\r\n");   // BOM so Excel reads UTF-8
 }

@@ -11,7 +11,7 @@ Falcon Scan is a security assessment platform designed to analyze and evaluate a
 - Scans automation exports for security vulnerabilities and risky configurations
 - Generates security findings with severity ratings and remediation guidance
 - Produces Security Assessment & Authorization (SA&A) reports
-- Relates findings to NIST 800-53, ISO 27001, SOC 2 and CIS controls (indicative mappings) and to the OWASP Low-Code/No-Code Top 10
+- Relates findings to NIST 800-53, ISO 27001, SOC 2, CIS, PCI DSS and HIPAA controls (indicative mappings) and to the OWASP Low-Code/No-Code Top 10
 - Exports findings in SARIF format for DevSecOps integration
 - Supports release-gate checks to stop high-risk automations from moving into production
 - Creates POA&M (Plan of Action and Milestones) reports

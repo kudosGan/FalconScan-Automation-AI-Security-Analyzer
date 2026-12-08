@@ -113,8 +113,9 @@ Limits:
 
 ## Control mapping
 
-Every built-in rule lists related controls in **NIST SP 800-53 Rev. 5**, **ISO/IEC 27001:2022 Annex A**, the **SOC 2 Trust Services Criteria** and
-**CIS Controls v8**. They appear in the finding's details, in the Rule Library (choose a framework next to the search box), in the POA&M CSV, in
+Every built-in rule lists related controls in **NIST SP 800-53 Rev. 5**, **ISO/IEC 27001:2022 Annex A**, the **SOC 2 Trust Services Criteria**,
+**CIS Controls v8**, **PCI DSS v4.0.1** and the **HIPAA Security Rule**. These are indicative: they are not a PCI DSS or HIPAA
+assessment, and your assessor must confirm them. They appear in the finding's details, in the Rule Library (choose a framework next to the search box), in the POA&M CSV, in
 SARIF tags, and in the SA&A report, where you choose which frameworks to include (NIST is selected by default).
 
 The mappings are **indicative**. Rules are grouped by the kind of weakness and each group is mapped once, in `backend/controls.py`. They have not
@@ -323,6 +324,12 @@ To try these checks, upload `samples/Panda Test .NET.zip` (made-up, deliberately
 files, `.npmrc`, and GitHub Actions, Azure Pipelines, GitLab CI and Dockerfile files. The action, trigger, permission and untrusted-text
 rules are written for GitHub Actions. These checks look nothing up online. Other package systems and pipeline services are not covered. The scan details also list outside addresses named in the files, as a starting list for a
 supplier review; Falcon Scan cannot judge whether a supplier is secure, and cannot check hardware or operational technology.
+
+**API description files** (`WEB-APIDOC-*`). An OpenAPI 3 or Swagger 2 file (`.json`, `.yaml` or `.yml`, up to 2 MB) anywhere in the
+uploaded code is recognised by its content. Falcon Scan reports actions that need no sign-in, a description that names no sign-in at all,
+keys or passwords taken in the address, and `http://` server addresses. Sign-in, sign-up, password reset and health addresses are not
+reported as open. It reads only what the file says: a gateway may protect more, and the running API may not match the file. A file that
+cannot be read (including one that uses YAML aliases) is reported as not scanned.
 
 **Known vulnerable libraries** (`WEB-LIB-*`) are checked **only when you choose it**: the tick box in the web scan window, or
 `--check-libraries` with `--web-code`. Falcon Scan then sends **package names, versions and the package system (npm or NuGet)** to

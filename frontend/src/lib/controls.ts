@@ -7,6 +7,8 @@ export const FRAMEWORKS: { key: FrameworkKey; label: string }[] = [
   { key: "iso", label: "ISO 27001:2022 Annex A" },
   { key: "soc2", label: "SOC 2 (TSC)" },
   { key: "cis", label: "CIS Controls v8" },
+  { key: "pci", label: "PCI DSS v4.0.1" },
+  { key: "hipaa", label: "HIPAA Security Rule" },
 ];
 
 export const controlText = (c: Controls | null | undefined, key: FrameworkKey) => c?.[key]?.join(", ") || "—";

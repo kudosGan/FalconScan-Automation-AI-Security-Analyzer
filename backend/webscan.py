@@ -22,6 +22,7 @@ from urllib.parse import urljoin, urlsplit
 import codesec
 import scanner
 import supplychain
+import apispec
 import vulnlib
 import webfetch
 from modeldriven import (JS_EVAL, JS_HTML, JS_POSTMESSAGE, JS_STORAGE, _lines, _listed, _secret_values, _strip_comments)
@@ -48,6 +49,7 @@ BUILD_DIR = re.compile(r"(?i)^(dist|build)[-_]")          # such as dist-site or
 LABEL = re.compile(r"^[a-z]+(-[a-z]+)+$")
 MAX_FILES = 1500
 MAX_FILE_BYTES = 600 * 1024
+MAX_DESCRIPTION_BYTES = 2 * 1024 * 1024     # API descriptions are often large
 MAX_TOTAL_BYTES = 6 * 1024 * 1024
 MAX_ENTRIES = 40000
 MAX_ZIP_BYTES = 300 * 1024 * 1024
@@ -188,7 +190,7 @@ def _build(name: str, entries) -> dict:
         if left_out:
             skipped_dirs.add(left_out)
             continue
-        base = parts[-1].lower()
+        base, described = parts[-1].lower(), False
         if base in vulnlib.UNSUPPORTED_LOCKS:
             collector.problems.append(f"{path} is a lock file type that is not read")
         if base in vulnlib.LOCK_NAMES:
@@ -202,10 +204,24 @@ def _build(name: str, entries) -> dict:
         if not TEXT_FILES.search(path) and not any(rx.search(path) for rx in SUPPLY_FILES):
             if OTHER_CODE.search(path):
                 unread.append({"path": path, "reason": "this programming language is not checked"})
-            continue
+                continue
+            # Other .json and .yaml files are kept only when they describe an API.
+            if not (apispec.SPEC_FILE.search(path) and base not in supplychain.LOCK_FILES):
+                continue
+            if size > MAX_DESCRIPTION_BYTES:
+                if re.search(r"(?i)openapi|swagger", base):
+                    unread.append({"path": path, "reason": "API description larger than the limit"})
+                continue
+            try:
+                head = read().decode("utf-8-sig")
+            except (UnicodeDecodeError, OSError, RuntimeError, zipfile.BadZipFile):
+                continue
+            if not apispec.is_description(path, head):
+                continue
+            described = True
         if path.rsplit("/", 1)[-1].lower() in supplychain.LOCK_FILES:
             continue
-        if size > MAX_FILE_BYTES:
+        if size > (MAX_DESCRIPTION_BYTES if described else MAX_FILE_BYTES):
             unread.append({"path": path, "reason": "file is larger than the limit"})
             continue
         try:
@@ -227,7 +243,8 @@ def _build(name: str, entries) -> dict:
         files.append({"path": path, "text": clean, **({"secretLines": secret_lines} if secret_lines else {})})
     notes = [{"file": u["path"], "reason": u["reason"]} for u in unread]
     notes += [{"file": f"{d}/", "reason": "libraries or build output, not scanned"} for d in sorted(skipped_dirs)]
-    code = [f for f in files if not f["path"].lower().endswith((".json", ".config", ".npmrc", ".yarnrc", ".props", ".csproj", ".fsproj", ".vbproj"))]
+    code = [f for f in files if not f["path"].lower().endswith((".json", ".config", ".npmrc", ".yarnrc", ".props", ".csproj", ".fsproj", ".vbproj"))
+            or apispec.is_description(f["path"], f["text"])]
     if not code:
         return {"flows": [], "skipped": notes, "warning": NOTHING_READ}
     safe = re.sub(r"[^\w .()\-]+", "_", name).strip(" .")[:80] or "web app"
@@ -286,6 +303,9 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None =
             f"{label} holds a literal credential (line{'s' if len(nums) > 1 else ''} {', '.join(map(str, nums[:5]))}). The value was removed before the file was saved.", sid, jp)
     if TEST_FILE.search(path) or re.search(r"\.min\.(js|css)$", low):
         return                          # tests and bundled library code are checked for secrets only
+    if apispec.is_description(path, text):
+        apispec.check(label, path, text, add, sid, jp)
+        return
     if base == "package.json":
         codesec.check_package(label, text, add, sid, jp)
         folder = path[:len(path) - len(base)]
@@ -730,7 +750,10 @@ FIXES = {
 }
 FIXES.update(codesec.FIXES)
 FIXES.update(supplychain.FIXES)
+FIXES.update(apispec.FIXES)
 scanner.FIXES.update(FIXES)
+scanner.EXAMPLES.update(apispec.EXAMPLES)
+scanner.ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in apispec.ALTERNATIVES.items()})
 scanner.EXAMPLES.update(codesec.EXAMPLES)
 scanner.EXAMPLES.update(supplychain.EXAMPLES)
 scanner.EXAMPLES.update({

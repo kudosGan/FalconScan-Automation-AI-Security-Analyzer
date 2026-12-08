@@ -530,7 +530,7 @@ def _address(text) -> str | None:
     return text if re.fullmatch(r"https?://[^\s/?#]+[^\s?#]*", text) and len(text) <= 300 else None
 
 
-FRAMEWORK_KEYS = {"NIST 800-53": "nist", "ISO 27001": "iso", "SOC 2": "soc2", "CIS Controls": "cis"}
+FRAMEWORK_KEYS = {"NIST 800-53": "nist", "ISO 27001": "iso", "SOC 2": "soc2", "CIS Controls": "cis", "PCI DSS": "pci", "HIPAA": "hipaa"}
 
 
 def plan(app_id: str) -> dict:

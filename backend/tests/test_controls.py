@@ -10,7 +10,7 @@ def test_every_rule_has_exactly_one_theme():
     assert set(controls._RULES_BY_THEME) == set(controls.THEMES)
 
 
-def test_every_theme_names_controls_in_all_four_frameworks():
+def test_every_theme_names_controls_in_every_framework():
     for name, theme in controls.THEMES.items():
         assert set(theme) == set(controls.FRAMEWORKS) and all(theme.values()), name
 

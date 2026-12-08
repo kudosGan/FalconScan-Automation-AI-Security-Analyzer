@@ -161,7 +161,14 @@ export default function Workbench() {
   const app = apps.find((a) => a.id === appId);
   const record = history.find((r) => r.id === assessmentId);
   const previous = useMemo(() => previousOf(history, record), [history, record]);
-  const rows = useMemo(() => toRows(record, previous), [record, previous]);
+  // Assessments saved before a framework was added get its control numbers from today's rule list.
+  const rows = useMemo(() => {
+    const byRule = new Map(rulesList.map((r) => [r.id, r.controls]));
+    return toRows(record, previous).map((r) => {
+      const now = byRule.get(r.ruleId);
+      return now ? { ...r, controls: { ...now, ...r.controls } } : r;
+    });
+  }, [record, previous, rulesList]);
   const diffData = useMemo(() => (record && previous ? diffRecords(record, previous) : null), [record, previous]);
   const issueOf = (r: FindingRow) => issues.get(r.issueKey);
 
