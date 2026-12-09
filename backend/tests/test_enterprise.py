@@ -41,7 +41,9 @@ def signin(name: str, role: str) -> TestClient:
 def test_first_run_needs_the_setup_token_off_the_server_and_only_works_once(secure):
     c = new_client()
     s = c.get("/account/state").json()
+    hint = s.pop("githubHint")                       # names of missing settings, shown only while no account exists
     assert s == {"authEnabled": True, "setupRequired": True, "github": False, "directory": False, "user": None}
+    assert hint["missing"] == ["FALCON_GITHUB_CLIENT_ID", "FALCON_GITHUB_CLIENT_SECRET"]
     assert c.get("/rules").status_code == 401 and c.post("/scan/upload", json={"files": []}).status_code == 401
     body = {"username": "root", "password": PW, "displayName": "Root"}
     assert c.post("/account/setup", json={**body, "setupToken": "wrong"}).status_code == 403
@@ -280,3 +282,28 @@ def test_github_default_role_is_assessor_and_start_needs_configuration(gh, monke
     monkeypatch.delenv("FALCON_GITHUB_CLIENT_ID")
     r = new_client().get("/account/github/start", follow_redirects=False)
     assert "error=" in r.headers["location"]
+
+
+# ---- why GitHub sign-in is off ----------------------------------------------------------------------------------------------
+
+def test_the_first_admin_screen_names_the_github_settings_the_server_cannot_see(secure, monkeypatch):
+    for name in ("FALCON_GITHUB_CLIENT_ID", "FALCON_GITHUB_CLIENT_SECRET"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FALCON_GITHUB_CLIENTID", "typo-value-must-not-be-shown")
+    monkeypatch.setenv("FALCON_GITHUB_CLIENT_SECRET", "   ")                    # pasted with only spaces
+    c = new_client()
+    r = c.get("/account/state")
+    hint = r.json()["githubHint"]
+    assert hint == {"missing": ["FALCON_GITHUB_CLIENT_ID"], "empty": ["FALCON_GITHUB_CLIENT_SECRET"], "similar": ["FALCON_GITHUB_CLIENTID"]}
+    assert "typo-value-must-not-be-shown" not in r.text
+
+
+def test_no_hint_once_github_is_on_or_an_account_exists(gh, secure):
+    assert "githubHint" not in new_client().get("/account/state").json()
+
+
+def test_values_pasted_with_spaces_still_work(gh, monkeypatch):
+    monkeypatch.setenv("FALCON_GITHUB_CLIENT_ID", "  cid \n")
+    c = new_client()
+    r = c.get("/account/github/start", follow_redirects=False)
+    assert "client_id=cid&" in r.headers["location"]

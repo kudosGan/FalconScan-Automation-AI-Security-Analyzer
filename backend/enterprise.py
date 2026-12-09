@@ -146,8 +146,10 @@ def account_state(request: Request):
         return {"authEnabled": False, "setupRequired": False, "github": False, "directory": False, "user": LOCAL_USER}
     gh = githublogin.configured()
     # With GitHub sign-in configured the allow-list decides who gets in, so the first-administrator form is not offered.
-    return {"authEnabled": True, "setupRequired": accounts.count_users() == 0 and not gh, "github": gh,
-            "directory": directory.configured(), "user": request.state.user}
+    setup = accounts.count_users() == 0 and not gh
+    hint = githublogin.diagnosis() if setup else None            # names of missing settings, only while nobody can have signed in yet
+    return {"authEnabled": True, "setupRequired": setup, "github": gh, "directory": directory.configured(), "user": request.state.user,
+            **({"githubHint": hint} if hint else {})}
 
 
 @account.post("/account/setup")

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "../api/client";
-import type { Role, SessionUser } from "../types";
+import type { AccountState, Role, SessionUser } from "../types";
 
 const RANK: Record<Role, number> = { viewer: 1, assessor: 2, admin: 3 };
 
@@ -9,6 +9,7 @@ type SessionState = {
   authEnabled: boolean;                // false = single-user mode: no sign-in, data stays in this browser
   setupRequired: boolean;              // true until the first administrator exists
   github: boolean;                     // "Sign in with GitHub" is set up on the server
+  githubHint: AccountState["githubHint"];   // why it is not, while the first-administrator screen is shown
   directory: boolean;                  // Active Directory or LDAP sign-in is set up on the server
   user: SessionUser | null;
   notice: string;
@@ -31,6 +32,7 @@ export function SessionProvider({ children, staticSite = false }: { children: Re
   const [authEnabled, setAuthEnabled] = useState(true);
   const [setupRequired, setSetupRequired] = useState(false);
   const [github, setGithub] = useState(false);
+  const [githubHint, setGithubHint] = useState<AccountState["githubHint"]>(undefined);
   const [directory, setDirectory] = useState(false);
   const [user, setUser] = useState<SessionUser | null>(null);
   const [notice, setNotice] = useState("");
@@ -38,7 +40,7 @@ export function SessionProvider({ children, staticSite = false }: { children: Re
   const refresh = useCallback(async () => {
     try {
       const s = await api.accountState();
-      setAuthEnabled(s.authEnabled); setSetupRequired(s.setupRequired); setGithub(!!s.github); setDirectory(!!s.directory); setUser(s.user); setNotice("");
+      setAuthEnabled(s.authEnabled); setSetupRequired(s.setupRequired); setGithub(!!s.github); setGithubHint(s.githubHint); setDirectory(!!s.directory); setUser(s.user); setNotice("");
     } catch (e) { setNotice((e as Error).message); }
     setReady(true);
   }, []);
@@ -57,5 +59,5 @@ export function SessionProvider({ children, staticSite = false }: { children: Re
   const logout = async () => { try { await api.accountLogout(); } finally { setUser(null); setNotice(""); } };
   const can = (role: Role) => !authEnabled || (user !== null && RANK[user.role] >= RANK[role]);
 
-  return <Ctx.Provider value={{ ready, authEnabled, setupRequired, github, directory, user, notice, login, setup, logout, can }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ ready, authEnabled, setupRequired, github, githubHint, directory, user, notice, login, setup, logout, can }}>{children}</Ctx.Provider>;
 }

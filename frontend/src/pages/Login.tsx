@@ -24,7 +24,7 @@ function PasswordInput({ value, onChange, autoComplete }: { value: string; onCha
 
 /** Sign-in, or the first-run screen that creates the first administrator. */
 export default function Login() {
-  const { setupRequired, github, directory, login, setup, notice } = useSession();
+  const { setupRequired, github, githubHint, directory, login, setup, notice } = useSession();
   const [params] = useSearchParams();
   const githubError = params.get("error") || "";
   const [username, setUsername] = useState("");
@@ -55,6 +55,14 @@ export default function Login() {
         <h2>{setupRequired ? "Create the first administrator" : "Sign in"}</h2>
         {setupRequired && <p className="muted">No accounts exist yet. This account will be able to add everyone else.</p>}
         {notice && !err && <p className="muted">{notice}</p>}
+        {setupRequired && githubHint && (
+          <p className="muted" role="status">
+            Sign in with GitHub is not on.
+            {githubHint.missing.length > 0 && <> This server cannot see: {githubHint.missing.join(", ")}.</>}
+            {githubHint.empty.length > 0 && <> These are set but empty: {githubHint.empty.join(", ")}.</>}
+            {githubHint.similar.length > 0 && <> Similar names it can see: {githubHint.similar.join(", ")}. Check the spelling.</>}
+          </p>
+        )}
         {github && (
           <>
             <a className="btn big gh" href="/api/account/github/start">Sign in with GitHub</a>

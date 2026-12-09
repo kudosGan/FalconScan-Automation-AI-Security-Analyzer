@@ -76,7 +76,9 @@ export type FixResult = {
 // ---- accounts, shared data, schedules and tickets ----
 export type Role = "viewer" | "assessor" | "admin";
 export type SessionUser = { id: number; username: string; displayName: string; role: Role; source?: string };
-export type AccountState = { authEnabled: boolean; setupRequired: boolean; github?: boolean; directory?: boolean; user: SessionUser | null };
+export type AccountState = { authEnabled: boolean; setupRequired: boolean; github?: boolean; directory?: boolean; user: SessionUser | null;
+  /** Why GitHub sign-in is off: names of settings the server cannot see (never values). Sent only before the first account exists. */
+  githubHint?: { missing: string[]; empty: string[]; similar: string[] } };
 export type AdminUser = SessionUser & { active: boolean; createdAt: string | null; lastLogin: string | null; locked: boolean; groups?: string[]; directoryStatus?: string };
 export type DirectoryInfo = {
   directories: { name: string; type: string; server: string; encrypted: boolean; groupRules: { group: string; role: Role }[] }[];

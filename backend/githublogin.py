@@ -7,6 +7,7 @@ Environment:
 The GitHub OAuth app's callback URL is <public url>/api/account/github/callback.
 """
 import os
+import re
 import secrets
 from datetime import datetime, timezone
 from urllib.parse import urlencode
@@ -26,13 +27,31 @@ USER_API = "https://api.github.com/user"
 router = APIRouter(tags=["account"])
 
 
+ID, SECRET, USERS = "FALCON_GITHUB_CLIENT_ID", "FALCON_GITHUB_CLIENT_SECRET", "FALCON_GITHUB_USERS"
+
+
+def _get(name: str) -> str:
+    """A setting without the spaces or line breaks that are easy to paste in by accident."""
+    return (os.environ.get(name) or "").strip()
+
+
 def configured() -> bool:
-    return bool(os.environ.get("FALCON_GITHUB_CLIENT_ID") and os.environ.get("FALCON_GITHUB_CLIENT_SECRET"))
+    return bool(_get(ID) and _get(SECRET))
+
+
+def diagnosis() -> dict | None:
+    """When sign-in with GitHub is not on: which of its two required settings this server cannot see, and the names (never the values)
+    of any similar settings it can see, to spot a typo. Shown on the first-administrator screen only, before any account exists."""
+    if configured():
+        return None
+    return {"missing": [n for n in (ID, SECRET) if n not in os.environ],
+            "empty": [n for n in (ID, SECRET) if n in os.environ and not _get(n)],
+            "similar": sorted(n for n in os.environ if n not in (ID, SECRET, USERS) and (re.search(r"CLIENT|OAUTH", n.upper()) or (n.upper().startswith("FALCON_") and "GITHUB" in n.upper())))[:10]}
 
 
 def allowed_users() -> dict[str, str]:
     out: dict[str, str] = {}
-    for item in (os.environ.get("FALCON_GITHUB_USERS") or "").split(","):
+    for item in _get(USERS).split(","):
         name, _, role = item.strip().partition(":")
         name, role = name.strip().lower(), (role.strip().lower() or "assessor")
         if name and role in accounts.ROLES:
@@ -41,7 +60,7 @@ def allowed_users() -> dict[str, str]:
 
 
 def _site(request: Request) -> str:
-    return (os.environ.get("FALCON_PUBLIC_URL") or "").rstrip("/")
+    return _get("FALCON_PUBLIC_URL").rstrip("/")
 
 
 def _callback(request: Request) -> str:
@@ -78,7 +97,7 @@ def github_start(request: Request):
     if not configured():
         return _fail(request, "Sign in with GitHub is not set up on this server.")
     state = secrets.token_urlsafe(24)
-    url = AUTHORIZE + "?" + urlencode({"client_id": os.environ["FALCON_GITHUB_CLIENT_ID"], "redirect_uri": _callback(request),
+    url = AUTHORIZE + "?" + urlencode({"client_id": _get(ID), "redirect_uri": _callback(request),
                                        "scope": "", "state": state, "allow_signup": "false"})
     r = RedirectResponse(url, status_code=302)
     secure = request.url.scheme == "https" or os.environ.get("FALCON_COOKIE_SECURE") == "1"
@@ -97,7 +116,7 @@ def github_callback(request: Request, code: str = "", state: str = "", error: st
         return _fail(request, "The GitHub sign-in was cancelled or expired. Please try again.")
     try:
         with httpx.Client(timeout=15, headers={"Accept": "application/json"}) as h:
-            t = h.post(TOKEN, data={"client_id": os.environ["FALCON_GITHUB_CLIENT_ID"], "client_secret": os.environ["FALCON_GITHUB_CLIENT_SECRET"],
+            t = h.post(TOKEN, data={"client_id": _get(ID), "client_secret": _get(SECRET),
                                     "code": code, "redirect_uri": _callback(request)}).json()
             access = t.get("access_token")
             if not access:
