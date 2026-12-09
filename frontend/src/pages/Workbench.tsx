@@ -604,7 +604,7 @@ Its saved assessments stay in My Assessments.`)) return;
       { separator: true },
       { label: "Reset layout", onClick: () => { setPerspective("configuration"); setCenterTab("assessments"); } },
     ] },
-    { label: "Help", items: [{ label: "Help Hint: what to scan and how to get the file", onClick: () => goTab("help") }, { label: `About ${BRAND.name}`, onClick: () => alert(`${BRAND.name}: ${BRAND.tagline}\n\n${BRAND.statement}\n\nScans Power Automate flows, model-driven solutions, UiPath projects, n8n and Make workflows, MCP configurations and AI agent definitions by static analysis, checks web application code, and checks running websites with read-only requests.`) }] },
+    { label: "Help", items: [{ label: "Help Hint: what to scan and how to get the file", onClick: () => goTab("help") }, { label: `About ${BRAND.name}`, onClick: () => alert(`${BRAND.name}: ${BRAND.tagline}\n\n${BRAND.statement}\n\n${BRAND.scope}`) }] },
   ];
 
   const tab = (id: CenterTab, label: string) => (
