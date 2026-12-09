@@ -32,7 +32,13 @@ export const fingerprintOf = (flowId: string, f: Finding) =>
 export const fingerprintsOf = (record: ScanRecord | undefined): Set<string> =>
   new Set(record?.response.results.flatMap((r) => r.findings.map((f) => fingerprintOf(r.flowId, f))) ?? []);
 
-// One row per finding: Source = where in the flow, Sink = which flow, API = connector or action type.
+/** A library finding names its package in its path (libraries, system, name, version); show that instead of the one shared "Libraries" step. */
+const libraryName = (f: Finding): string | null => {
+  const p = f.jsonPath ?? [];
+  return f.ruleId === "WEB-LIB-001" && p.length === 4 && p[0] === "libraries" ? `${p[2]} ${p[3]} (${p[1]})` : null;
+};
+
+// One row per finding: Source = where in the flow (for a library, the package), Sink = which flow, API = connector or action type.
 export function toRows(record: ScanRecord | undefined, previous?: ScanRecord): FindingRow[] {
   if (!record) return [];
   const before = previous ? fingerprintsOf(previous) : null;
@@ -49,7 +55,7 @@ export function toRows(record: ScanRecord | undefined, previous?: ScanRecord): F
           classification: f.category ?? classify(f.ruleId),
           type: f.title,
           api: s.connector ?? s.type,
-          source: s.path,
+          source: libraryName(f) ?? s.path,
           sink: r.name,
           directory: record.appName ?? "Uploaded files",
           ruleId: f.ruleId,
