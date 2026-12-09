@@ -43,7 +43,7 @@ NPM_TOKEN = re.compile(r"""(?i)(?:_authToken|_auth|_password|npmAuthToken)\s*[=:
 NUGET_PASSWORD = re.compile(r"""(?i)key\s*=\s*"(?:ClearTextPassword|Password|apikey)"\s+value\s*=\s*"([^"%$]{4,300})\"""")
 # Program code in other languages is reported as not checked, so that it is never mistaken for code that passed.
 OTHER_CODE = re.compile(r"(?i)\.(py|php|phtml|java|kt|rb|go|rs|vb|fs|aspx|ascx|ashx|asmx|jsp|cfm|pl|swift|c|cpp)$")
-SKIP_DIRS = {"obj", "node_modules", ".next", ".git", "dist", "build", "out", "coverage", "vendor", ".vercel", ".cache", ".turbo", ".terraform", "__macosx"}
+SKIP_DIRS = {"obj", "node_modules", ".next", ".git", "dist", "build", "out", "coverage", "vendor", ".vercel", ".cache", ".turbo", ".terraform", "__macosx", ".venv", "venv", "site-packages", "__pycache__", ".gradle"}
 TEST_FILE = re.compile(r"(?i)(^|/)(__tests__|__mocks__|tests?|e2e|cypress)/|\.(test|spec|stories)\.\w+$|\.tests?/|(?-i:Tests?)\.cs$")
 BUILD_DIR = re.compile(r"(?i)^(dist|build)[-_]")          # such as dist-site or build_prod
 # Words joined by dashes, such as autocomplete="current-password" or a class name, are labels rather than credentials.
@@ -198,7 +198,7 @@ def _build(name: str, entries) -> dict:
             continue
         if base in vulnlib.UNSUPPORTED_LOCKS:
             collector.problems.append(f"{path} is a lock file type that is not read")
-        if base in vulnlib.LOCK_NAMES:
+        if vulnlib.reads(path):
             try:
                 if size > vulnlib.MAX_LOCK_BYTES:
                     raise OSError
@@ -420,6 +420,11 @@ def _scan_code(filename: str, content: dict, add) -> tuple[str, str, str, list, 
         steps.append(_step(sid, path, "Source file", {"path": path, "lines": [ln[:400] for ln in lines[:300]],
                                                       **({"note": f"first 300 of {len(lines)} lines shown"} if len(lines) > 300 else {})}))
         _scan_file(path, f, add, sid, ["files", path], content.get("lockFolders"))
+    templates = [str(f.get("path", "")) for f in files if cloudconf.is_template(str(f.get("path", "")), f["text"])]
+    if templates:
+        add("Medium", "WEB-COV-001", "Part of the application was not scanned",
+            f"{len(templates)} Helm template file(s) were not checked: {_listed(templates, 4)}. Helm fills these in before use, so their settings cannot be judged here. "
+            "Run 'helm template' and scan the result.", "flow", ["templates"])
     unread = [u for u in content.get("unread") or [] if isinstance(u, dict)]
     if unread:
         add("Medium", "WEB-COV-001", "Part of the application was not scanned",
@@ -453,7 +458,7 @@ def _check_libraries(content: dict, add, steps: list) -> str:
 
     if not packages:
         incomplete("The library check was chosen, but no exact versions of public packages were found. Include the lock file "
-                   "(package-lock.json, yarn.lock, pnpm-lock.yaml or packages.lock.json) or the .NET project file, and add the code again."
+                   "(such as package-lock.json, poetry.lock, go.mod, pom.xml or Gemfile.lock) or the .NET project file, and add the code again."
                    + (f" {_listed(problems)}." if problems else ""))
         return "Not checked: no exact package versions found"
     try:

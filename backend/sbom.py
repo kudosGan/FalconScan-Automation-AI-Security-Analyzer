@@ -10,6 +10,8 @@ from urllib.parse import quote
 import vulnlib
 
 MAX_DOCUMENTS = 50
+# The package type in a CycloneDX package address (purl) for each system OSV.dev knows by another name.
+PURL_TYPE = {"npm": "npm", "NuGet": "nuget", "PyPI": "pypi", "Maven": "maven", "Go": "golang", "RubyGems": "gem", "Packagist": "composer", "crates.io": "cargo"}
 
 
 def _entries(value):
@@ -20,8 +22,9 @@ def _entries(value):
 
 
 def _component(system: str, name: str, version: str, private: bool) -> dict:
-    group, short = name.split("/", 1) if system == "npm" and name.startswith("@") else ("", name)
-    purl = f"pkg:{system.lower()}/{quote(name, safe='/')}@{quote(version, safe='')}"
+    group, short = name.split("/", 1) if system == "npm" and name.startswith("@") else name.split(":", 1) if system == "Maven" else ("", name)
+    shown = ("v" + version) if system == "Go" else version
+    purl = f"pkg:{PURL_TYPE.get(system, system.lower())}/{quote(name.replace(':', '/') if system == 'Maven' else name, safe='/')}@{quote(shown, safe='')}"
     out = {"type": "library", "bom-ref": f"private:{purl}" if private else purl, "name": short, "version": version}
     if group:
         out["group"] = group
@@ -46,10 +49,10 @@ def build(name: str, documents: list) -> dict:
     private -= public
     if not public and not private:
         raise ValueError("No libraries with exact versions were found. Add the code again as a .zip that includes the lock file "
-                         "(package-lock.json, yarn.lock, pnpm-lock.yaml or packages.lock.json) or the .NET project file.")
+                         "(such as package-lock.json, poetry.lock, go.mod, pom.xml or Gemfile.lock) or the .NET project file.")
     components = [_component(*p, False) for p in sorted(public)] + [_component(*p, True) for p in sorted(private)]
-    about = ["Lists only npm and NuGet libraries with an exact version in the files that were uploaded.",
-             "A .NET project file names direct libraries only; packages.lock.json also names the ones they bring in."]
+    about = ["Lists only libraries with an exact version in the files that were uploaded (npm, NuGet, Python, Java, Go, Ruby, PHP and Rust).",
+             "A project file such as a .NET project file, pom.xml, build.gradle or go.mod names direct libraries only; a lock file also names the ones they bring in."]
     notes = list(dict.fromkeys(notes))
     bom = {"bomFormat": "CycloneDX", "specVersion": "1.5", "serialNumber": f"urn:uuid:{uuid.uuid4()}", "version": 1,
            "metadata": {"timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

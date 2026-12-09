@@ -40,6 +40,13 @@ SETTINGS = (
      "accepts an outdated version of TLS"),
     (r"\b(?:storage_encrypted|encrypted|encryption_at_rest_enabled)\s*=\s*false\b", "003", "Medium", "at-rest", "turns off encryption of stored data"),
     (r"""\brole_definition_name\s*=\s*["']Owner["']|""" + EVERYONE_OWNS, "004", "Medium", "owner", "gives the Owner role, which can change everything"),
+    # A principal of "*" lets anyone in, unless a condition on the same policy narrows it. Not every public site bucket is a mistake.
+    (r"""\bidentifiers\s*=\s*\[\s*["']\*["']|["']?\bPrincipal["']?\s*[:=]\s*(?:\{\s*["']?AWS["']?\s*[:=]\s*)?\[?\s*["']\*["']""", "002", "Medium", "principal",
+     "lets any user or account in as the principal (check for a condition that limits it)"),
+    # Lists of allowed addresses that include every address. source_ranges of a firewall are judged separately, with their ports.
+    (r"""\b(?:public_access_cidrs|authorized_ip_ranges|api_server_authorized_ip_ranges|security_ips|ip_whitelist|allowed_ips?|ip_range_filter)\s*=\s*\[[^\]]*["']0\.0\.0\.0(?:/0)?["']"""
+     r"""|\bmaster_authorized_networks_config\s*\{[^{}]*\{[^{}]*\bcidr_block\s*=\s*["']0\.0\.0\.0/0["']""",
+     "001", "High", "allow-all", "allows every internet address to reach a service that should be limited"),
 )
 
 
@@ -146,7 +153,7 @@ def _ports(own: str) -> list[tuple[int, int]] | None:
 
 def _check_infra(label: str, text: str, add, sid: str, jp: list) -> None:
     code = _without_comments(text)
-    open_high, open_medium, firewall = [], [], []
+    open_high, open_medium, firewall, role_all, service_all = [], [], [], [], []
     for header, own, start, everything_inside in _blocks(code):
         if re.search(r"\begress\b", header) or re.search(r"""\b(?:type|direction)\s*[:=]\s*["'](?:egress|Outbound|EGRESS)["']""", own) \
                 or re.search(r"""\baccess\s*[:=]\s*["']Deny["']""", own):
@@ -165,6 +172,11 @@ def _check_infra(label: str, text: str, add, sid: str, jp: list) -> None:
                     open_high.append(start)
                 elif any((a, b) not in ((80, 80), (443, 443)) for a, b in ports):
                     open_medium.append(start)
+        if re.search(r"azurerm_role_definition|Microsoft\.Authorization/roleDefinitions", header) and re.search(r"""\bactions\s*[=:]\s*\[\s*["']\*["']""", everything_inside):
+            role_all.append(start)
+        for statement in re.finditer(r"""(?is)["']?\bactions?["']?\s*[:=]\s*(\[[^\]]*\]|["'][^"']*["'])""", own):
+            if re.search(r"""["'][\w\-]+:\*["']""", statement.group(1)) and re.search(r"""["']?\bresources?["']?\s*[:=]\s*\[?\s*["']\*["']""", own, re.I):
+                service_all.append(start)
         if re.search(r"""\b(?:start_ip_address|startIpAddress)\s*[:=]\s*["']0\.0\.0\.0["']""", own) and \
                 re.search(r"""\b(?:end_ip_address|endIpAddress)\s*[:=]\s*["']255\.255\.255\.255["']""", own):
             firewall.append(start)
@@ -177,7 +189,12 @@ def _check_infra(label: str, text: str, add, sid: str, jp: list) -> None:
     if firewall:
         add("High", "WEB-CLOUD-002", "Storage or database open to the public",
             f"{label} has a firewall rule that allows every internet address ({_lines(code, firewall)}).", sid, [*jp, "firewall"])
-    titles = {"002": "Storage or database open to the public", "003": "Encryption turned off or outdated", "004": "Permission to do everything"}
+    if role_all:
+        add("High", "WEB-CLOUD-004", "Permission to do everything", f"{label} defines a role that allows every action ({_lines(code, role_all)}).", sid, [*jp, "role-all"])
+    if service_all:
+        add("Medium", "WEB-CLOUD-004", "Permission to do everything",
+            f"{label} allows every action of a whole service on every resource ({_lines(code, service_all)}). Name the actions and resources that are needed.", sid, [*jp, "service-all"])
+    titles = {"001": "Network open to the whole internet", "002": "Storage or database open to the public", "003": "Encryption turned off or outdated", "004": "Permission to do everything"}
     for pattern, rule, severity, key, why in SETTINGS:
         hits = [m.start() for m in re.finditer(pattern, code)]
         if hits:
@@ -208,10 +225,24 @@ def _dict(value) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _check_manifest(label: str, text: str, add, sid: str, jp: list) -> None:
+def _read_manifest(text: str):
+    """The YAML documents of a Kubernetes file, or None when it cannot be read."""
     try:
-        documents = list(yaml.load_all(text.replace(HIDDEN, "REDACTED"), Loader=apispec._NoAliases))
+        return list(yaml.load_all(text.replace(HIDDEN, "REDACTED"), Loader=apispec._NoAliases))
     except (ValueError, yaml.YAMLError, RecursionError, TypeError, KeyError, OverflowError):
+        return None
+
+
+def is_template(path: str, text: str) -> bool:
+    """A Helm-style template: it looks like a Kubernetes file, holds {{ }} and is not YAML until filled in."""
+    return is_manifest(path, text) and "{{" in text and _read_manifest(text) is None
+
+
+def _check_manifest(label: str, text: str, add, sid: str, jp: list) -> None:
+    documents = _read_manifest(text)
+    if documents is None:
+        if "{{" in text:
+            return                                      # reported once for the whole project, in webscan
         add("Medium", "WEB-COV-001", "Part of the application was not scanned",
             f"{label} looks like a Kubernetes file but could not be read (templates such as Helm's are not filled in), so it was not checked.", sid, [*jp, "k8s"])
         return

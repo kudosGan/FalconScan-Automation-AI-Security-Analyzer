@@ -138,7 +138,7 @@ export const HELP_HINTS: HelpHint[] = [
       "SQL injection patterns: queries built from request input or by joining text, and dynamic SQL in .sql files.",
       "Possible backdoors for a person to review: fixed passwords and bypass switches, request input run as commands, disguised code, suspicious outside connections and install steps.",
       "Supply chain: packages from outside the registry, versions that are not fixed, unencrypted package sources, missing lock files.",
-      "Known vulnerable libraries, only if you tick the box: npm and NuGet package names and versions are looked up in OSV.dev, an outside service. Code is not sent.",
+      "Known vulnerable libraries, only if you tick the box: package names and versions (npm, NuGet, Python, Java, Go, Ruby, PHP and Rust) are looked up in OSV.dev, an outside service. Code is not sent.",
       "Build pipelines (GitHub Actions, Azure Pipelines, GitLab CI, Dockerfile): outside actions that can change, untrusted text or code run with secrets, downloaded scripts, write-everything permission. Some of these apply to GitHub Actions only.",
       "Running site: HTTPS and certificate, security headers, cookie settings, cross-origin access, secrets and source maps sent to the browser, public .env and Git files.",
     ],

@@ -14,7 +14,7 @@ const platforms: { title: string; status: string; text: string }[] = [
   { title: "Web applications", status: "Basic checks", text: "Web, Node and .NET code checked for secrets, risky API use, SQL injection patterns and possible backdoors, plus package and build pipeline checks and read-only checks of running sites." },
   { title: "API description files", status: "Basic checks", text: "OpenAPI and Swagger files: actions that need no sign-in, keys or passwords in the address, and APIs offered without encryption." },
   { title: "Cloud setup files", status: "Basic checks", text: "Terraform, Bicep and Kubernetes: public networks and storage, weak encryption, permission to do everything, powerful containers and state files." },
-  { title: "Libraries and parts list", status: "Basic checks", text: "An optional check for known vulnerable npm and NuGet libraries that marks flaws attackers are using, and a software parts list (SBOM) to download." },
+  { title: "Libraries and parts list", status: "Basic checks", text: "An optional check for known vulnerable libraries (npm, NuGet, Python, Java, Go, Ruby, PHP and Rust) that marks flaws attackers are using, and a software parts list (SBOM) to download." },
   { title: "MCP servers and AI agents", status: "Active", text: "MCP configs and agent definitions: risky tools, auto-approval, exposed secrets and unsafe prompts." },
   { title: "Automation Anywhere and Blue Prism", status: "Basic checks", text: "Exports are scanned for secrets and plain-HTTP addresses. Vendor-specific rules are not yet built." },
 ];

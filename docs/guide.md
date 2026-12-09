@@ -334,17 +334,36 @@ cannot be read (including one that uses YAML aliases) is reported as not scanned
 **Cloud setup files** (`WEB-CLOUD-*`). Terraform (`.tf`, `.tfvars`), Bicep and Kubernetes YAML in the uploaded code are checked for
 networks open to the whole internet, public storage or databases, encryption that is off or outdated, permission to do everything,
 powerful containers, images with no fixed version, and a Terraform state file (reported, and its contents are never read or saved).
+This includes roles that allow every action, whole-service wildcards such as `s3:*` on every resource, policies whose principal is `*`, and
+allow-lists (cluster management addresses, database allowed addresses) that include every internet address.
 Typed passwords and every value in a Kubernetes `Secret` are hidden before saving. Only settings written plainly in a file are judged:
 values from variables, modules or templates are not followed, and a setting that is left out is not reported. ARM JSON templates,
-CloudFormation, Helm templates, JSON Kubernetes files and live cloud accounts are not checked.
+CloudFormation, JSON Kubernetes files and live cloud accounts are not checked. Helm templates cannot be judged until Helm fills them in,
+so they are reported once as "not scanned" with the count; run `helm template` and scan the result. These checks have been tried on public
+practice projects with deliberately weak settings, not on real company files.
 
 **Known vulnerable libraries** (`WEB-LIB-*`) are checked **only when you choose it**: the tick box in the web scan window, or
-`--check-libraries` with `--web-code`. Falcon Scan then sends **package names, versions and the package system (npm or NuGet)** to
+`--check-libraries` with `--web-code`. Falcon Scan then sends **package names, versions and the package system (such as npm, PyPI or Maven)** to
 [OSV.dev](https://osv.dev), an outside vulnerability database. Code, file names and the application's name are not sent. The choice is saved
 with the code, so later and scheduled scans send the list again; each time is written to the audit log (in the app, not the command line).
-Exact versions come from `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `packages.lock.json`, `.csproj` and `packages.config`;
-`bun` lock files are not read. Packages that a lock file or `.npmrc` shows coming from a private registry are held back, but that cannot
-always be recognised: list private name prefixes in `FALCON_LIBRARY_PRIVATE_PREFIXES` (for example `@mycompany/,MyCompany.`).
+Exact versions come from these files, found anywhere in the code:
+
+| Language | Files read |
+|---|---|
+| JavaScript | `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml` (`bun` lock files are not read) |
+| .NET | `packages.lock.json`, `.csproj`, `packages.config` |
+| Python | `requirements*.txt` (lines pinned with `==` only), `Pipfile.lock`, `poetry.lock`, `uv.lock` |
+| Java | `pom.xml` and `build.gradle(.kts)` (direct libraries with a written version), `gradle.lockfile` |
+| Go | `go.mod` |
+| Ruby | `Gemfile.lock` |
+| PHP | `composer.lock` |
+| Rust | `Cargo.lock` |
+
+A project file such as `pom.xml`, `build.gradle`, `go.mod` or `requirements.txt` names direct libraries only, so a lock file gives a fuller
+list. Ranges (`>=2.0`, `4.+`), variables and Git addresses are not exact versions and are left out. Folders such as `.venv`, `venv`,
+`site-packages` and `.gradle` are skipped. Packages that a lock file or `.npmrc` shows coming from a private registry are held back, but that cannot
+always be recognised, and a private package index named in a `requirements.txt` or `pom.xml` is not followed: list private name prefixes in
+`FALCON_LIBRARY_PRIVATE_PREFIXES` (for example `@mycompany/,MyCompany.,com.mycompany.`; a Maven name is `group:artifact`).
 `FALCON_LIBRARY_LOOKUP=off` turns the lookup off for the whole server. If a chosen check cannot finish, it is reported as a High finding,
 so it does not pass quietly.
 When problems are found, the server also downloads CISA's public

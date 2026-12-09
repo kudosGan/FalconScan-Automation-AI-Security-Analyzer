@@ -1,10 +1,10 @@
 """Libraries with known vulnerabilities, looked up in the OSV.dev database (https://osv.dev).
 
 Two separate steps:
-  * collect(): reads exact package versions from lock files and .NET project files while the project is being read. Nothing
-    leaves the computer.
+  * collect(): reads exact package versions from lock files and project files (npm, .NET, and through pkgfiles.py Python, Java,
+    Go, Ruby, PHP and Rust) while the project is being read. Nothing leaves the computer.
   * lookup(): runs only for a scan where the person chose it. It sends package names, versions and the package system (npm or
-    NuGet) to api.osv.dev, and asks for the details of the problems found. No code, file names or paths are sent. An
+    NuGet, PyPI, Maven and so on) to api.osv.dev, and asks for the details of the problems found. No code, file names or paths are sent. An
     administrator can turn it off with FALCON_LIBRARY_LOOKUP=off, and keep private packages from being sent by listing
     the start of their names in FALCON_LIBRARY_PRIVATE_PREFIXES (for example "@mycompany/,MyCompany.").
     When problems are found, it also downloads CISA's public list of vulnerabilities that attackers are known to be using, and
@@ -20,6 +20,8 @@ import time
 import urllib.error
 import urllib.request
 from urllib.parse import quote, urlsplit
+
+import pkgfiles
 
 API = "https://api.osv.dev/v1"
 # CISA's own copy of the list on GitHub. The one on www.cisa.gov refuses requests from programs like this one.
@@ -38,7 +40,13 @@ TOTAL_SECONDS = 90
 PUBLIC_REGISTRIES = {"registry.npmjs.org", "registry.yarnpkg.com"}
 VERSION = re.compile(r"^\d[0-9A-Za-z.\-+_]{0,60}$")
 NAMES = {"npm": re.compile(r"^(@[a-z0-9~\-][a-z0-9._~\-]{0,100}/)?[A-Za-z0-9~\-][A-Za-z0-9._~\-]{0,150}$"),
-         "NuGet": re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._\-]{0,150}$")}
+         "NuGet": re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._\-]{0,150}$"),
+         "PyPI": re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,150}$"),
+         "Maven": re.compile(r"^[A-Za-z0-9_.\-]{1,100}:[A-Za-z0-9_.\-]{1,100}$"),                  # group:artifact
+         "Go": re.compile(r"^[A-Za-z0-9][A-Za-z0-9._~\-]{0,100}(/[A-Za-z0-9._~\-]{1,100}){0,8}$"),
+         "RubyGems": re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,100}$"),
+         "Packagist": re.compile(r"^[a-z0-9][a-z0-9_.\-]{0,100}/[a-z0-9][a-z0-9_.\-]{0,100}$"),
+         "crates.io": re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_\-]{0,100}$")}
 SCOPE_REGISTRY = re.compile(r"(?im)^\s*(@[a-z0-9._~\-]+):registry\s*=\s*(\S+)")
 CSPROJ_PACKAGE = re.compile(r"""(?i)<Package(?:Reference|Version)\b[^>]{0,300}?\bInclude\s*=\s*"([^"]{1,200})"[^>]{0,300}?\bVersion\s*=\s*"\[?([^"\],]{1,60})\]?\"""")
 CONFIG_PACKAGE = re.compile(r"""(?i)<package\b[^>]{0,100}?\bid\s*=\s*"([^"]{1,200})"[^>]{0,100}?\bversion\s*=\s*"([^"]{1,60})\"""")
@@ -48,6 +56,11 @@ YARN_RESOLVED = re.compile(r'^\s+resolved\s+"([^"]+)"')
 PNPM_ENTRY = re.compile(r"^  '?/?((?:@[^@/'\s]+/)?[^@/'\s(]+)(?:@|/)(\d[^'():\s_]*)[^:]*'?:\s*$")
 LOCK_NAMES = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "packages.lock.json")
 UNSUPPORTED_LOCKS = ("bun.lock", "bun.lockb")
+
+
+def reads(path: str) -> bool:
+    """True when this file is read for package versions (a lock file, or a project file of Python, Java, Go, Ruby, PHP or Rust)."""
+    return path.rsplit("/", 1)[-1].lower() in LOCK_NAMES or pkgfiles.reader_for(path) is not None
 
 
 class LookupError_(Exception):
@@ -143,7 +156,7 @@ class Collector:
         base = path.rsplit("/", 1)[-1].lower()
         reader, ecosystem = {"package-lock.json": (_from_package_lock, "npm"), "npm-shrinkwrap.json": (_from_package_lock, "npm"),
                              "yarn.lock": (_from_yarn, "npm"), "pnpm-lock.yaml": (_from_pnpm, "npm"),
-                             "packages.lock.json": (_from_nuget_lock, "NuGet")}[base]
+                             "packages.lock.json": (_from_nuget_lock, "NuGet")}.get(base) or pkgfiles.reader_for(path)
         try:
             for name, version, public in reader(text):
                 self.add(ecosystem, name, version, public)

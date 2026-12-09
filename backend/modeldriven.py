@@ -333,7 +333,8 @@ def _secret_values(text: str) -> list[tuple[int, str]]:
         for m in rx.finditer(text):
             v = m.group("v")
             # skip prose, and column or setting names such as "new_password"
-            if " " in v or re.fullmatch(r"[a-z]+(_[a-z]+)+|[A-Za-z]{1,12}", v) or not _literal(v):
+            # also skip constants named like their meaning (FORGOT_PASSWORD) and web paths (api/v2/user/reset-password)
+            if " " in v or re.fullmatch(r"[a-z]+(_[a-z]+)+|[A-Za-z]{1,12}|[A-Z][A-Z0-9]*(_[A-Z0-9]+)+|/?[a-z0-9{}:_.\-]+(/[a-z0-9{}:_.\-]+)+/?", v) or not _literal(v):
                 continue
             out.append((m.start("v"), v))
     for rx in TOKEN_RES:
