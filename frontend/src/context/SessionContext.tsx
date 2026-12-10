@@ -9,6 +9,7 @@ type SessionState = {
   authEnabled: boolean;                // false = single-user mode: no sign-in, data stays in this browser
   setupRequired: boolean;              // true until the first administrator exists
   github: boolean;                     // "Sign in with GitHub" is set up on the server
+  staticSite: boolean;   // the public website: no server behind it
   githubHint: AccountState["githubHint"];   // why it is not, while the first-administrator screen is shown
   directory: boolean;                  // Active Directory or LDAP sign-in is set up on the server
   user: SessionUser | null;
@@ -59,5 +60,5 @@ export function SessionProvider({ children, staticSite = false }: { children: Re
   const logout = async () => { try { await api.accountLogout(); } finally { setUser(null); setNotice(""); } };
   const can = (role: Role) => !authEnabled || (user !== null && RANK[user.role] >= RANK[role]);
 
-  return <Ctx.Provider value={{ ready, authEnabled, setupRequired, github, githubHint, directory, user, notice, login, setup, logout, can }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ staticSite, ready, authEnabled, setupRequired, github, githubHint, directory, user, notice, login, setup, logout, can }}>{children}</Ctx.Provider>;
 }

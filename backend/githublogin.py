@@ -3,7 +3,7 @@
 Environment:
   FALCON_GITHUB_CLIENT_ID / FALCON_GITHUB_CLIENT_SECRET   from the GitHub OAuth app
   FALCON_GITHUB_USERS     allowed accounts, "alice:admin,bob:assessor,carol" (the role defaults to assessor)
-  FALCON_PUBLIC_URL       the address people use, e.g. https://example.onrender.com (needed behind a proxy)
+  FALCON_PUBLIC_URL       the address people use, e.g. https://falcon.example.com (needed behind a proxy)
 The GitHub OAuth app's callback URL is <public url>/api/account/github/callback.
 """
 import os

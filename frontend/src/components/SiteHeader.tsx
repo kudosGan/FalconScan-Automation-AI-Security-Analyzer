@@ -1,7 +1,7 @@
 import "./SiteHeader.css";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import AppLink from "./AppLink";
+import AppLink, { LIVE_APP } from "./AppLink";
 import Logo from "./Logo";
 import PencilIcon, { type IconName } from "./PencilIcon";
 import { BRAND, TUTORIAL_URL } from "../brand";
@@ -60,7 +60,7 @@ const MENUS: Menu[] = [
 ];
 
 export default function SiteHeader() {
-  const { authEnabled, user } = useSession();
+  const { authEnabled, user, staticSite } = useSession();
   const [open, setOpen] = useState<number | null>(null);
   const bar = useRef<HTMLElement>(null);
 
@@ -72,7 +72,8 @@ export default function SiteHeader() {
   }, []);
 
   // With sign-in switched off on the server there is nothing to log in to, so the button goes straight in.
-  const action = !authEnabled ? { to: "/workbench", text: "Open workbench" }
+  const action = staticSite && !LIVE_APP ? { to: "#local", text: "Run it on your PC" }
+    : !authEnabled ? { to: "/workbench", text: "Open workbench" }
     : user ? { to: "/workbench", text: "Open workbench" } : { to: "/login", text: "Login" };
 
   return (

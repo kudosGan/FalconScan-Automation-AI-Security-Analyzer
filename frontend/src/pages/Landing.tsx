@@ -1,5 +1,5 @@
 import "./Landing.css";
-import AppLink from "../components/AppLink";
+import AppLink, { LIVE_APP } from "../components/AppLink";
 import Logo from "../components/Logo";
 import SiteHeader from "../components/SiteHeader";
 import { BRAND, TUTORIAL_URL } from "../brand";
@@ -34,8 +34,9 @@ const needs: { icon: IconName; title: string; text: string }[] = [
 ];
 
 export default function Landing() {
-  const { authEnabled, user } = useSession();
-  const cta = !authEnabled || user ? { to: "/workbench", text: "Open workbench" } : { to: "/login", text: "Login to start scanning" };
+  const { authEnabled, user, staticSite } = useSession();
+  const local = staticSite && !LIVE_APP;      // this public website has no application behind it
+  const cta = local ? { to: "#local", text: "Run it on your PC" } : !authEnabled || user ? { to: "/workbench", text: "Open workbench" } : { to: "/login", text: "Login to start scanning" };
   return (
     <div className="site">
       <SiteHeader />
@@ -97,6 +98,13 @@ export default function Landing() {
         <p className="muted">Falcon Scan never runs your automations or uploaded code. Automations are scanned from exported files. A web site is visited only when you give its address and confirm you may test it, using read-only requests.</p>
         <AppLink className="btn big" to={cta.to}>{cta.text}</AppLink>
       </section>
+      {local && (
+        <section id="local" className="band">
+          <h2>Runs on your own computer</h2>
+          <p className="muted">Falcon Scan is not hosted online. You run it on your own Windows computer, so your exported files never leave it. Your team can also run its checks on every change with a GitHub Actions pipeline that calls the same command-line scanner and stops a release when blocking findings remain. The Tutorial explains each step.</p>
+          <a className="btn big" href={TUTORIAL_URL} target="_blank" rel="noopener noreferrer">Tutorial: learn Falcon Scan</a>
+        </section>
+      )}
       <footer className="site-foot">{BRAND.name}&trade; is a proprietary software application developed and owned by MurphyGAN. &copy; {new Date().getFullYear()} MurphyGAN. All rights reserved.</footer>
     </div>
   );

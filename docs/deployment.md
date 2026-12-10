@@ -6,8 +6,7 @@ Falcon Scan is one program: a Python server that also serves the website, with a
 |---|---|---|
 | On Windows, as in the README | Trying it, development | Yes, this is where it is developed |
 | Linux service (systemd) with nginx | A team server on your own network | The files are provided but **have not been run on a Linux server yet** |
-| Docker Compose | Any computer with Docker | **Not yet run** with the compose file; Render builds the same Dockerfile |
-| Render (`render.yaml`) | An online trial | The free plan forgets its data when it restarts |
+| Docker Compose | Any computer with Docker | **Not yet run** with the compose file |
 
 The `Tests` workflow in GitHub runs the automated tests on Linux and Windows after each push. Check that it passes before relying on Linux.
 

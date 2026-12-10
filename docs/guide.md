@@ -229,25 +229,19 @@ uvicorn server:app --host 0.0.0.0 --port 8000
 
 `.github/workflows/pages.yml` builds and publishes it to GitHub Pages on every push to `main` that touches `frontend/`. Turn it on once under Settings, then Pages, then Source: **GitHub Actions**. The repository itself can stay private: only the built site is published. GitHub Pages from a private repository needs a plan that supports it (for example Pro or Team), so check Settings, Pages before relying on it.
 
-## Putting the live application online (Render)
+## Where Falcon Scan runs
 
-GitHub Pages only hosts the landing page. To run the real application (sign-in, scanner, workbench) online you need a host that runs Python. The repository contains a `Dockerfile` and a `render.yaml` for [Render](https://render.com):
+GitHub Pages hosts only the public website. The application itself (sign-in, scanner, workbench) runs on your own computer, as in the README, and is not hosted online. Teams that want a shared server can follow `docs/deployment.md` (Linux or Docker) on a computer they control.
 
-1. On render.com choose **New ▸ Blueprint**, connect this GitHub repository and apply `render.yaml`. It builds the website and starts one service.
-2. In the service's **Environment** tab copy the generated value of `FALCON_SETUP_TOKEN`.
-3. Open the service address, choose **Login**, and on "Create the first administrator" enter your username and password and the setup token. The token is always required once it is set.
-4. Add other people under Administration ▸ Users. Give a read-only (viewer) account to anyone who only needs to look.
-5. Make the landing page link to it: in the GitHub repository open Settings ▸ Secrets and variables ▸ Actions ▸ **Variables**, add `APP_URL` with the service address (for example `https://falcon-scan.onrender.com`), then re-run "Publish public website". The Login buttons on the public site then open the live application.
+To check code on every change without a server, add the GitHub Actions pipeline template, which runs the command-line scanner and fails the build when blocking findings remain.
 
-### Sign in with GitHub (optional)
+### Sign in with GitHub (optional, for a server you run)
 
-Instead of a password, people can sign in with their GitHub account, but only the usernames you list.
+Where the application runs on a server people can reach, they can sign in with their GitHub account instead of a password, but only the usernames you list.
 
-1. On GitHub open Settings ▸ Developer settings ▸ OAuth Apps ▸ **New OAuth App**. Set the callback URL to `<service address>/api/account/github/callback` and create a client secret.
-2. In the Render **Environment** tab set `FALCON_GITHUB_CLIENT_ID`, `FALCON_GITHUB_CLIENT_SECRET`, `FALCON_PUBLIC_URL` (the service address) and `FALCON_GITHUB_USERS`, for example `kudosGan:admin,friend:viewer`. The role defaults to `assessor`.
+1. On GitHub open Settings ▸ Developer settings ▸ OAuth Apps ▸ **New OAuth App**. Set the callback URL to `<server address>/api/account/github/callback` and create a client secret.
+2. On the server set `FALCON_GITHUB_CLIENT_ID`, `FALCON_GITHUB_CLIENT_SECRET`, `FALCON_PUBLIC_URL` (the server address) and `FALCON_GITHUB_USERS`, for example `kudosGan:admin,friend:viewer`. The role defaults to `assessor`.
 3. The login page then shows **Sign in with GitHub**, and the first-administrator form is hidden. Role changes in `FALCON_GITHUB_USERS` apply at the next sign-in.
-
-Things to know about the free Render plan: the service sleeps when idle (the first visit after a pause takes about a minute), and there is no disk, so the database is wiped whenever it restarts. For data that persists, use a paid plan and uncomment the `disk` section in `render.yaml`. Scheduled scans are off, and PDF reports fall back to the browser's print dialog, because the container has no Chrome or Edge.
 
 ## Questionnaire before a scan (client assessments)
 
