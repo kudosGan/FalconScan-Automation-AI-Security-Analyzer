@@ -35,7 +35,11 @@ TOKEN_RES = [re.compile(p) for p in (
     r"sk-[A-Za-z0-9_\-]{20,}", r"gh[pousr]_[A-Za-z0-9]{30,}", r"github_pat_[A-Za-z0-9_]{30,}", r"xox[abprs]-[A-Za-z0-9\-]{10,}",
     r"AKIA[0-9A-Z]{16}", r"AIza[0-9A-Za-z_\-]{35}", r"glpat-[A-Za-z0-9_\-]{20,}", r"hf_[A-Za-z0-9]{30,}",
     r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{5,}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----")]
-SECRET_KEY = re.compile(r"(^|[_\-.])(password|passwd|pwd|secret|api[_-]?key|apikey|access[_-]?key|token|authorization|credential|private[_-]?key|client[_-]?secret)s?($|[_\-.])", re.I)
+# The second branch reads camelCase names (partnerPassword, dbPwd). The secret word must END the name, so that settings such as
+# passwordPolicy or secretName are left alone, and tokens that only mark a place in a list (nextPageToken) are not secrets.
+SECRET_KEY = re.compile(r"(^|[_\-.])(password|passwd|pwd|secret|api[_-]?key|apikey|access[_-]?key|token|authorization|credential|private[_-]?key|client[_-]?secret)s?($|[_\-.])"
+                        r"|(?-i:(?<=[a-z0-9])(Password|Passwd|Pwd|Secret|ApiKey|APIKey|AccessKey|PrivateKey|Authorization|Credential"
+                        r"|(?<![Pp]age)(?<![Nn]ext)(?<![Mm]ax)(?<![Ss]ync)(?<!ontinuation)(?<!ancellation)Token)s?$)", re.I)
 SECRET_FLAG = re.compile(r"^--?[\w-]*(token|api-?key|secret|password|passwd|pwd)[\w-]*$", re.I)
 PLACEHOLDER = re.compile(r"^\s*($|\$\{[^}]*\}|\$[A-Za-z_]\w*|%[^%]+%|<[^>]*>|\{\{.*\}\}|\*+|x{3,}|your[-_ ].*|changeme|placeholder|example.*|todo|null|none|true|false)\s*$", re.I)
 BENIGN = {"bearer", "basic", "oauth", "oauth2", "none", "anonymous", "api_key", "apikey", "header", "query", "token", "password", "secret"}

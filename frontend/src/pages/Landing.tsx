@@ -53,6 +53,8 @@ export default function Landing() {
 
       <section id="platforms" className="band">
         <h2>What it scans</h2>
+        <p className="legend muted"><span className="pill on">Active</span> rules written for that product's own format.{" "}
+          <span className="pill basic">Basic checks</span> common mistakes only, such as typed-in passwords and plain HTTP; not a full review.</p>
         <div className="cards">
           {platforms.map((p) => (
             <div key={p.title} className="card">
