@@ -114,8 +114,11 @@ Limits:
 ## Control mapping
 
 Every built-in rule lists related controls in **NIST SP 800-53 Rev. 5**, **ISO/IEC 27001:2022 Annex A**, the **SOC 2 Trust Services Criteria**,
-**CIS Controls v8**, **PCI DSS v4.0.1** and the **HIPAA Security Rule**. These are indicative: they are not a PCI DSS or HIPAA
-assessment, and your assessor must confirm them. They appear in the finding's details, in the Rule Library (choose a framework next to the search box), in the POA&M CSV, in
+**CIS Controls v8**, **PCI DSS v4.0.1**, the **HIPAA Security Rule** and **ITSG-33 Annex 3A** (the Canadian Centre for Cyber
+Security's control catalogue). These are indicative: they are not a PCI DSS, HIPAA or ITSG-33 assessment, and your assessor must confirm them.
+ITSG-33 numbers its controls like NIST 800-53, so the ITSG-33 list follows the NIST one, except that NIST's supply chain control SR-3 appears
+as SA-12 and AU-3(3), which ITSG-33 does not have, is left out. ITSG-33 is a risk management process: these numbers are evidence for some
+technical controls of a profile such as PBMM, not an authorization. They appear in the finding's details, in the Rule Library (choose a framework next to the search box), in the POA&M CSV, in
 SARIF tags, and in the SA&A report, where you choose which frameworks to include (NIST is selected by default).
 
 The mappings are **indicative**. Rules are grouped by the kind of weakness and each group is mapped once, in `backend/controls.py`. They have not

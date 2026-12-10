@@ -9,6 +9,7 @@ export const FRAMEWORKS: { key: FrameworkKey; label: string }[] = [
   { key: "cis", label: "CIS Controls v8" },
   { key: "pci", label: "PCI DSS v4.0.1" },
   { key: "hipaa", label: "HIPAA Security Rule" },
+  { key: "itsg", label: "ITSG-33 Annex 3A" },
 ];
 
 export const controlText = (c: Controls | null | undefined, key: FrameworkKey) => c?.[key]?.join(", ") || "—";

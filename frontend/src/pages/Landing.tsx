@@ -29,7 +29,7 @@ const risks: { icon: IconName; title: string; text: string }[] = [
 const needs: { icon: IconName; title: string; text: string }[] = [
   { icon: "link", title: "Release gate", text: "A command-line check that stops a release when blocking findings remain. Waivers need a reason and an expiry." },
   { icon: "puzzle", title: "Fix guidance and auto-fix", text: "Each finding explains the fix. A few mechanical problems can be corrected in a copy of the file." },
-  { icon: "chart", title: "Assessment reports", text: "SA&A report, POA&M spreadsheet, executive summary and PDF, with indicative links to NIST, ISO 27001, SOC 2, CIS, PCI DSS and HIPAA controls." },
+  { icon: "chart", title: "Assessment reports", text: "SA&A report, POA&M spreadsheet, executive summary and PDF, with indicative links to NIST, ISO 27001, SOC 2, CIS, PCI DSS, HIPAA and ITSG-33 controls." },
   { icon: "search", title: "Shared workspace", text: "Sign-in with roles, an audit log, scheduled scans and tickets in Jira or Azure DevOps." },
 ];
 

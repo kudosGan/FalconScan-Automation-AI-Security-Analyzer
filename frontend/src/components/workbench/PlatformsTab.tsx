@@ -36,7 +36,7 @@ export default function PlatformsTab() {
     <div className="pane-pad">
       <h3>Platform Integrations</h3>
       <p className="muted">{BRAND.name} is built to assess several automation technologies. Power Automate flows, AI agent / MCP files and UiPath projects can be scanned today. Automation Anywhere and Blue Prism have basic checks only. Anything marked planned is not functional yet.</p>
-      <p className="muted">Findings from built-in rules list related NIST 800-53, ISO 27001, SOC 2, CIS, PCI DSS and HIPAA controls. These are indicative mappings, not a compliance assessment.</p>
+      <p className="muted">Findings from built-in rules list related NIST 800-53, ISO 27001, SOC 2, CIS, PCI DSS, HIPAA and ITSG-33 controls. These are indicative mappings, not a compliance assessment.</p>
       <div className="platform-grid">
         {PLATFORMS.map((p) => (
           <section key={p.id} className={`platform-card ${p.status}`}>

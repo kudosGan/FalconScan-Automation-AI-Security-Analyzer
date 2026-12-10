@@ -26,3 +26,12 @@ def test_changing_one_rules_controls_does_not_change_another():
     rules.meta("PA-SEC-001")
     controls.for_rule("PA-SEC-001")["nist"].append("X")
     assert "X" not in controls.for_rule("MD-SEC-001")["nist"]
+
+
+def test_itsg33_follows_nist_with_its_own_numbers():
+    supply = controls.for_rule("WEB-LIB-001")
+    assert "SR-3" in supply["nist"] and "SA-12" in supply["itsg"] and "SR-3" not in supply["itsg"]
+    logs = controls.for_rule("UIP-LOG-001")
+    assert "AU-3(3)" in logs["nist"] and "AU-3(3)" not in logs["itsg"] and logs["itsg"]
+    secrets = controls.for_rule("PA-SEC-001")
+    assert secrets["itsg"] == secrets["nist"]

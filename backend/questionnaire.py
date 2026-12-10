@@ -137,7 +137,7 @@ STANDARD_SECTIONS = [
         _q("public_api", "Does it offer an API to outside users?", "yesno"),
     ]},
     {"id": "compliance", "title": "8. Compliance and approval", "intro": "What the assessment must support.", "questions": [
-        _q("frameworks", "Which frameworks does the approval use?", "multi", options=["NIST 800-53", "ISO 27001", "SOC 2", "CIS Controls", "PCI DSS", "HIPAA", "Other", "None"]),
+        _q("frameworks", "Which frameworks does the approval use?", "multi", options=["NIST 800-53", "ISO 27001", "SOC 2", "CIS Controls", "PCI DSS", "HIPAA", "ITSG-33", "Other", "None"]),
         _q("prior", "Has it been assessed before?", "choice", options=["Yes, in the last 12 months", "Yes, longer ago", "Never", "Not sure"]),
         _q("known_issues", "Known security issues or open risks", "longtext"),
     ]},
@@ -530,7 +530,7 @@ def _address(text) -> str | None:
     return text if re.fullmatch(r"https?://[^\s/?#]+[^\s?#]*", text) and len(text) <= 300 else None
 
 
-FRAMEWORK_KEYS = {"NIST 800-53": "nist", "ISO 27001": "iso", "SOC 2": "soc2", "CIS Controls": "cis", "PCI DSS": "pci", "HIPAA": "hipaa"}
+FRAMEWORK_KEYS = {"NIST 800-53": "nist", "ISO 27001": "iso", "SOC 2": "soc2", "CIS Controls": "cis", "PCI DSS": "pci", "HIPAA": "hipaa", "ITSG-33": "itsg"}
 
 
 def plan(app_id: str) -> dict:

@@ -1,8 +1,11 @@
 """Which security controls each finding relates to.
 
-Every rule belongs to one theme (the kind of weakness), and each theme lists related controls in six frameworks:
+Every rule belongs to one theme (the kind of weakness), and each theme lists related controls in seven frameworks:
 NIST SP 800-53 Rev. 5, ISO/IEC 27001:2022 Annex A, the SOC 2 Trust Services Criteria, CIS Controls v8 safeguards, PCI DSS v4.0.1
-requirements and the HIPAA Security Rule (45 CFR Part 164).
+requirements, the HIPAA Security Rule (45 CFR Part 164) and the ITSG-33 Annex 3A security control catalogue of the Canadian
+Centre for Cyber Security.
+
+ITSG-33 numbers its controls like NIST 800-53, so they are taken from the NIST list, translated where the two differ (ITSG_FROM_NIST).
 
 These are indicative mappings chosen to help triage and audit preparation. They have not been reviewed by an assessor,
 a finding does not by itself mean a control has failed, and having no findings does not show that a control is met.
@@ -10,11 +13,25 @@ Have your assessor confirm them before relying on them. Only control numbers are
 """
 
 FRAMEWORKS = {"nist": "NIST 800-53 Rev. 5", "iso": "ISO 27001:2022 Annex A", "soc2": "SOC 2 (TSC)", "cis": "CIS Controls v8",
-              "pci": "PCI DSS v4.0.1", "hipaa": "HIPAA Security Rule"}
+              "pci": "PCI DSS v4.0.1", "hipaa": "HIPAA Security Rule", "itsg": "ITSG-33 Annex 3A"}
+
+# NIST 800-53 Rev. 5 controls that ITSG-33 Annex 3A holds under another number, or not at all (None).
+# SR-3 (supply chain controls) is Rev. 5's supply chain family; Annex 3A has it as SA-12. AU-3(3) is new in Rev. 5.
+ITSG_FROM_NIST = {"SR-3": "SA-12", "AU-3(3)": None}
+
+
+def _itsg(nist: list[str]) -> list[str]:
+    out = []
+    for c in nist:
+        c = ITSG_FROM_NIST.get(c, c)
+        if c and c not in out:
+            out.append(c)
+    return out
 
 
 def _c(nist: str, iso: str, soc2: str, cis: str, pci: str, hipaa: str) -> dict:
-    return {"nist": nist.split(), "iso": iso.split(), "soc2": soc2.split(), "cis": cis.split(), "pci": pci.split(), "hipaa": hipaa.split()}
+    return {"nist": nist.split(), "iso": iso.split(), "soc2": soc2.split(), "cis": cis.split(), "pci": pci.split(), "hipaa": hipaa.split(),
+            "itsg": _itsg(nist.split())}
 
 
 THEMES = {
@@ -60,5 +77,5 @@ RULE_THEME = {rule: theme for theme, ids in _RULES_BY_THEME.items() for rule in 
 
 
 def for_rule(rule_id: str) -> dict:
-    """{"nist": [...], "iso": [...], "soc2": [...], "cis": [...], "pci": [...], "hipaa": [...]}. A KeyError means a new rule was added without a theme."""
+    """{"nist": [...], "iso": [...], "soc2": [...], "cis": [...], "pci": [...], "hipaa": [...], "itsg": [...]}. A KeyError means a new rule was added without a theme."""
     return {k: list(v) for k, v in THEMES[RULE_THEME[rule_id]].items()}

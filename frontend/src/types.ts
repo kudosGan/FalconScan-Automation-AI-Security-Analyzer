@@ -108,7 +108,7 @@ export type Bootstrap = {
 };
 
 /** Related controls per framework, as control numbers. Indicative mappings, not a compliance result. */
-export type FrameworkKey = "nist" | "iso" | "soc2" | "cis" | "pci" | "hipaa";
+export type FrameworkKey = "nist" | "iso" | "soc2" | "cis" | "pci" | "hipaa" | "itsg";
 export type Controls = Record<FrameworkKey, string[]>;
 
 // ---- questionnaires ----
