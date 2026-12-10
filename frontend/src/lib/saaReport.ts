@@ -4,6 +4,7 @@ import type { FrameworkKey, IssueState, QReport, Rule, ScanRecord } from "../typ
 import type { FindingRow } from "./findingRows";
 import type { Diff } from "./compare";
 import { FRAMEWORKS, controlRows, controlText } from "./controls";
+import { ITSG_FAMILIES, checkedControls, coverage, parseProfile } from "./itsgCoverage";
 
 /** Security Assessment and Authorization (SA&A) report and POA&M built from one assessment and its triage state. */
 export type SaaMeta = { system: string; organization: string; assessor: string; authorizingOfficial: string; purpose: string;
@@ -12,7 +13,11 @@ export type SaaMeta = { system: string; organization: string; assessor: string; 
   /** List only High findings in the detail, accepted-risk and POA&M sections; the counts still cover everything. */
   highOnly?: boolean;
   /** Control frameworks to map the findings to; none when empty. */
-  frameworks?: FrameworkKey[] };
+  frameworks?: FrameworkKey[];
+  /** The control list of the ITSG-33 profile assessed against (for example PBMM), pasted as text. Used when ITSG-33 is chosen. */
+  itsgProfile?: string;
+  /** A name for that profile, such as "PBMM". */
+  itsgProfileName?: string };
 type IssueOf = (row: FindingRow) => IssueState;
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -139,6 +144,8 @@ export function toSaaHtml(record: ScanRecord, rows: FindingRow[], issueOf: Issue
     return body ? `<h3>${esc(f.label)}</h3><table><tr><th>Control</th><th>Related checks</th><th>Findings</th><th>Open High</th><th>Open Medium</th><th>Rules with findings</th></tr>${body}</table>` : "";
   }).join("");
 
+  const itsg = frameworks.some((f) => f.key === "itsg") ? itsgHtml(rules, rows, st, meta) : "";
+
   return `<!doctype html><html><head><meta charset="utf-8"><title>Security Assessment Report: ${esc(system)}</title><style>
 body{font:13px/1.5 Segoe UI,Arial,sans-serif;color:#1b2333;margin:28px;max-width:1100px}
 h1{font-size:24px;margin:0;color:#06142a}h2{font-size:16px;margin:26px 0 6px;color:#06142a;border-bottom:2px solid #19b8f2;padding-bottom:3px;break-after:avoid}h3{font-size:13px;margin:14px 0 4px}
@@ -180,6 +187,7 @@ ${questionnaireHtml(qa, meta.detail === "summary")}
 ${lcncRows ? `<h3>OWASP Low-Code/No-Code Top 10</h3>
 <table><tr><th>Category</th><th>Risk</th><th>Checks in Falcon Scan</th><th>Findings</th><th>Open High</th></tr>${lcncRows}</table>
 <p class="note">"None yet" means Falcon Scan has no check for that risk, so an empty row is not evidence that the risk is absent.</p>` : ""}
+${itsg}
 ${controlTables ? `${controlTables}
 <p class="note">Control mapping is indicative and has not been reviewed by an assessor. It shows which controls each finding relates to. A finding does not by itself mean a control has failed, and a control with no findings, or one not listed, has not been shown to be met.</p>` : ""}
 
@@ -208,4 +216,34 @@ ${attestation ? "" : "<p class=\"note\">Full report: store a copy in your eviden
 <tr><td>System owner</td><td></td><td></td><td></td></tr>
 <tr><td>Authorizing official</td><td>${esc(meta.authorizingOfficial)}</td><td></td><td></td></tr></table>
 </body></html>`;
+}
+
+/** ITSG-33 coverage: each control of the profile, or each control family, and whether this scan gives any evidence for it. */
+function itsgHtml(rules: Rule[], rows: FindingRow[], st: (r: FindingRow) => string, meta: SaaMeta): string {
+  const profile = parseProfile(meta.itsgProfile ?? "");
+  const name = (meta.itsgProfileName ?? "").trim() || "the profile";
+  const openOf = (list: FindingRow[], s: string) => list.filter((r) => r.severity === s && isOpen(st(r))).length;
+  const caveat = `<p class="note">ITSG-33 is a risk management process. This page shows where an automated scan of the supplied files gives evidence; it does not show that any control is met, and it is not an authorization. "No open findings" means the related checks found nothing in the files scanned. Controls marked "Needs other evidence" are about policy, people, operations, physical security or settings outside the files, and must be assessed another way. The mapping is indicative and has not been reviewed by an assessor.</p>`;
+  if (profile.length) {
+    const cov = coverage(profile, rules, rows);
+    const checked = cov.filter((c) => c.checks > 0);
+    const withOpen = checked.filter((c) => c.findings.some((r) => isOpen(st(r))));
+    const body = cov.map((c) => {
+      const open = c.findings.filter((r) => isOpen(st(r)));
+      const status = !c.checks ? "Needs other evidence" : open.length ? `<b>Open findings</b>` : "Checked: no open findings";
+      return `<tr><td>${esc(c.id)}</td><td>${status}</td><td>${c.checks || ""}</td><td>${c.findings.length || ""}</td><td class="High">${openOf(c.findings, "High") || ""}</td><td class="Medium">${openOf(c.findings, "Medium") || ""}</td></tr>`;
+    }).join("");
+    return `<h3>ITSG-33 coverage of ${esc(name)}</h3>
+<div class="kpi"><div><b>${profile.length}</b>Controls in ${esc(name)}</div><div><b>${checked.length}</b>With related checks</div><div class="High"><b>${withOpen.length}</b>With open findings</div><div><b>${profile.length - checked.length}</b>Need other evidence</div></div>
+<table><tr><th>Control</th><th>Evidence from this scan</th><th>Related checks</th><th>Findings</th><th>Open High</th><th>Open Medium</th></tr>${body}</table>${caveat}`;
+  }
+  const all = checkedControls(rules);
+  const body = ITSG_FAMILIES.map(([fam, title]) => {
+    const mine = all.filter((c) => c.startsWith(fam + "-"));
+    const found = rows.filter((r) => r.controls?.itsg?.some((c) => c.startsWith(fam + "-")));
+    return `<tr><td>${fam}</td><td>${esc(title)}</td><td>${mine.length ? esc(mine.join(", ")) : "<i>Needs other evidence</i>"}</td><td>${found.length || ""}</td><td class="High">${openOf(found, "High") || ""}</td></tr>`;
+  }).join("");
+  return `<h3>ITSG-33 coverage by control family</h3>
+<p>No profile control list was given, so coverage is shown by family. To see each control of the profile you assess against, such as PBMM, paste its control list when making the report.</p>
+<table><tr><th>Family</th><th>Name</th><th>Controls Falcon Scan has checks for</th><th>Findings</th><th>Open High</th></tr>${body}</table>${caveat}`;
 }

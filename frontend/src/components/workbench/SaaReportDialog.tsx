@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useSession } from "../../context/SessionContext";
 import type { SaaMeta } from "../../lib/saaReport";
 import { FRAMEWORKS } from "../../lib/controls";
+import { parseProfile } from "../../lib/itsgCoverage";
 
 type Props = {
   defaultSystem: string;
@@ -32,10 +33,13 @@ export default function SaaReportDialog({ defaultSystem, onOpen, onDownload, onP
     system: prefill?.system || defaultSystem, organization: prefill?.organization || (saved.organization ?? ""), assessor,
     authorizingOfficial: prefill?.authorizingOfficial || (saved.authorizingOfficial ?? ""), purpose: prefill?.purpose ?? "", detail: "full", highOnly: true,
     frameworks: prefill?.frameworks?.length ? prefill.frameworks : ["nist"],
+    itsgProfileName: saved.itsgProfileName ?? "", itsgProfile: saved.itsgProfile ?? "",
   });
+  const profileCount = parseProfile(m.itsgProfile ?? "").length;
   const set = (k: keyof SaaMeta) => (e: { target: { value: string } }) => setM((c) => ({ ...c, [k]: e.target.value }));
   const remember = () => {
-    try { localStorage.setItem(KEY, JSON.stringify({ organization: m.organization, assessor: m.assessor, assessorFor: user?.username, authorizingOfficial: m.authorizingOfficial })); }
+    try { localStorage.setItem(KEY, JSON.stringify({ organization: m.organization, assessor: m.assessor, assessorFor: user?.username, authorizingOfficial: m.authorizingOfficial,
+        itsgProfileName: m.itsgProfileName, itsgProfile: m.itsgProfile })); }
     catch { /* storage full: ignore */ }
   };
   const go = (fn: (m: SaaMeta) => void) => () => { remember(); fn(m); onClose(); };
@@ -67,6 +71,16 @@ export default function SaaReportDialog({ defaultSystem, onOpen, onDownload, onP
                     {f.label}</label>
                 ))}
               </fieldset>
+              {m.frameworks?.includes("itsg") && (
+                <fieldset className="saa-frameworks">
+                  <legend>ITSG-33 profile (optional)</legend>
+                  <label>Profile name<input value={m.itsgProfileName} placeholder="For example PBMM" onChange={set("itsgProfileName")} /></label>
+                  <label>Controls in the profile
+                    <textarea rows={3} value={m.itsgProfile} placeholder="Paste the profile's control list, for example AC-2, AC-2(1), AC-3 …" onChange={set("itsgProfile")} /></label>
+                  <p className="saa-note">{profileCount ? `${profileCount} control(s) read. The report lists each one and whether the scan gives evidence for it.`
+                    : "Copy the list from your department's profile, such as PBMM in ITSG-33 Annex 4A. Left empty, the report shows coverage by control family."}</p>
+                </fieldset>
+              )}
             </>
           )}
           <label>Purpose or notes (optional)<textarea rows={3} value={m.purpose} onChange={set("purpose")} /></label>

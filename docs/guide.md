@@ -118,7 +118,13 @@ Every built-in rule lists related controls in **NIST SP 800-53 Rev. 5**, **ISO/I
 Security's control catalogue). These are indicative: they are not a PCI DSS, HIPAA or ITSG-33 assessment, and your assessor must confirm them.
 ITSG-33 numbers its controls like NIST 800-53, so the ITSG-33 list follows the NIST one, except that NIST's supply chain control SR-3 appears
 as SA-12 and AU-3(3), which ITSG-33 does not have, is left out. ITSG-33 is a risk management process: these numbers are evidence for some
-technical controls of a profile such as PBMM, not an authorization. They appear in the finding's details, in the Rule Library (choose a framework next to the search box), in the POA&M CSV, in
+technical controls of a profile such as PBMM, not an authorization.
+
+When ITSG-33 is ticked in the SA&A report, the report adds an **ITSG-33 coverage** table. Paste the control list of the profile you
+assess against (for example PBMM from ITSG-33 Annex 4A) into **Controls in the profile**, and give it a name. Numbers such as
+`AC-02 (05)` are read as `AC-2(5)`. The report then lists every control of the profile as **Open findings**, **Checked: no open
+findings** or **Needs other evidence**. Left empty, the table shows the 17 control families instead. The profile list is remembered
+in your browser. "Checked: no open findings" only means the related checks found nothing in the files scanned. They appear in the finding's details, in the Rule Library (choose a framework next to the search box), in the POA&M CSV, in
 SARIF tags, and in the SA&A report, where you choose which frameworks to include (NIST is selected by default).
 
 The mappings are **indicative**. Rules are grouped by the kind of weakness and each group is mapped once, in `backend/controls.py`. They have not
