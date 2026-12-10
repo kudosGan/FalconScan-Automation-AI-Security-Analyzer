@@ -26,6 +26,7 @@ import apispec
 import cloudconf
 import vulnlib
 import webfetch
+import secretmask
 from modeldriven import (JS_EVAL, JS_HTML, JS_POSTMESSAGE, JS_STORAGE, _lines, _listed, _secret_values, _strip_comments)
 from rpascan import _finish, _http_hits
 
@@ -244,6 +245,7 @@ def _build(name: str, entries) -> dict:
                              "Nothing was scanned. Zip one application or folder at a time.")
         clean, manifest_lines = cloudconf.hide_manifest_secrets(path, text)
         clean, secret_lines = _hide(clean, _find_secrets(path, clean))
+        clean = secretmask.mask_text(clean)           # keys in addresses and connection strings, kept in shape for later scans
         clean, sign_in_lines = _hide_sign_in_passwords(clean)
         secret_lines = sorted(set(secret_lines) | set(sign_in_lines) | set(manifest_lines))
         files.append({"path": path, "text": clean, **({"secretLines": secret_lines} if secret_lines else {})})

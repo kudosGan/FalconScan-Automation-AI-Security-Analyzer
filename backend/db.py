@@ -163,6 +163,7 @@ def conn() -> sqlite3.Connection:
         c.row_factory = sqlite3.Row
         c.execute("PRAGMA journal_mode=WAL")
         c.execute("PRAGMA foreign_keys=ON")
+        c.execute("PRAGMA secure_delete=ON")       # deleted rows are overwritten, not left readable in the file
         with _init_lock:
             if p not in _ready:
                 c.executescript(SCHEMA)

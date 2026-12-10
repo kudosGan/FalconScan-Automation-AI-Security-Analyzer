@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 import customrules
 import db
+import secretmask
 
 ISSUE_STATUSES = ("Open", "In progress", "Fixed", "Accepted risk", "Noise")
 MAX_ASSESSMENTS_RETURNED = 100
@@ -44,7 +45,7 @@ def save_application(app: dict, user: str) -> dict:
                      ON CONFLICT(id) DO UPDATE SET name=excluded.name, description=excluded.description, working_dir=excluded.working_dir,
                        updated_at=excluded.updated_at, updated_by=excluded.updated_by, flows_json=excluded.flows_json""",
                   (aid, _text(app["name"], 200), _text(app.get("description"), 2000), _text(app.get("workingDir"), 500),
-                   created, _now(), user, json.dumps(flows)))
+                   created, _now(), user, json.dumps([{**f, "content": secretmask.mask_content(f["content"])} for f in flows])))
         return _app_row(c.execute("SELECT * FROM applications WHERE id=?", (aid,)).fetchone())
 
 
@@ -81,7 +82,7 @@ def add_assessment(rec: dict, user: str) -> dict:
                   (rid, _text(rec.get("appId"), 64) or None, _text(rec.get("appName"), 200) or None, _text(rec.get("createdAt"), 40) or _now(),
                    user, _text(rec.get("source"), 20) or "upload", _text(rec.get("config"), 200) or None,
                    json.dumps(rec.get("disabled") if isinstance(rec.get("disabled"), list) else []), int(bool(rec.get("completed"))),
-                   json.dumps(rec["response"])))
+                   json.dumps(secretmask.mask_json(rec["response"]))))
         return _assessment_row(c.execute("SELECT * FROM assessments WHERE id=?", (rid,)).fetchone())
 
 
@@ -176,3 +177,29 @@ def import_bundle(bundle: dict, user: str) -> dict:
     if isinstance(bundle.get("policy"), dict) and get_setting("policy") is None:
         set_policy(bundle["policy"]); counts["policy"] = 1
     return counts
+
+
+MASKED_SETTING = "secretsMaskedVersion"
+
+
+def mask_saved_secrets() -> int:
+    """Masks typed-in secrets in files and results saved before masking existed. Runs once per database; returns rows changed."""
+    if get_setting(MASKED_SETTING) == secretmask.VERSION:
+        return 0
+    changed = 0
+    with db.tx() as c:
+        for table, column, mask in (("applications", "flows_json", lambda v: [{**f, "content": secretmask.mask_content(f.get("content"))}
+                                                                              if isinstance(f, dict) else f for f in v]),
+                                    ("assessments", "response_json", secretmask.mask_json)):
+            for row in c.execute(f"SELECT id, {column} FROM {table}").fetchall():
+                before = row[column]
+                after = json.dumps(mask(json.loads(before)))
+                if after != before:
+                    c.execute(f"UPDATE {table} SET {column}=? WHERE id=?", (after, row["id"]))
+                    changed += 1
+    set_setting(MASKED_SETTING, secretmask.VERSION)
+    if changed:
+        c = db.conn()
+        c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        c.execute("VACUUM")                      # rewrite the file so the old values are not left in free pages
+    return changed

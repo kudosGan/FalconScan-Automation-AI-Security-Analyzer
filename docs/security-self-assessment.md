@@ -37,7 +37,7 @@ the person or department running Falcon Scan has to do, because the program cann
 |---|---|---|---|
 | SC-7 Boundary protection | Partly | Started on a PC without `--host`, it listens on 127.0.0.1 only, so other computers cannot reach it. The shared-server command in the guide uses `--host 0.0.0.0`, which opens it to the network: use that only behind HTTPS and a firewall. Website checks refuse private and internal addresses unless an administrator allows them. The optional AI assistant must be on the same computer | `backend/webfetch.py`, `backend/assistant.py` |
 | SC-8 Transmission confidentiality | Partly | On one PC, traffic never leaves the computer. A shared server must sit behind HTTPS (the Linux setup uses nginx); the cookie is marked Secure and HSTS is sent when HTTPS is used. Outbound calls (OSV.dev, CISA, GitHub, Jira, Azure DevOps) use HTTPS | `backend/server.py`, `deploy/` |
-| SC-28 Protection of information at rest | **Gap** | The database is a plain SQLite file. Web code has typed-in secrets removed before saving, but **other uploaded files (flows, MCP and agent files, RPA files) are saved as uploaded, including any passwords and keys they contain.** Findings show the place, not the value | `backend/store.py`, `backend/db.py` |
+| SC-28 Protection of information at rest | Partly | Typed-in passwords, keys and tokens are replaced by a stand-in of the same shape before any uploaded file or scan result is saved or sent back, so the real value is never stored and later scans still report it. Data saved by older versions is masked once at start-up. The database file itself is not encrypted: on a PC, turn on BitLocker. Personal data in uploaded files (names, emails) is kept as uploaded | `backend/secretmask.py`, `backend/store.py` |
 | SC-18 Mobile code / browser protections | In place | Content-Security-Policy allows only the program's own scripts; framing is refused; no referrer is sent | `backend/server.py` |
 
 ## Configuration management, integrity and acquisition (CM, SI, SA)
@@ -50,7 +50,7 @@ the person or department running Falcon Scan has to do, because the program cann
 | SA-11 Developer testing | In place | About 740 automated tests run on Windows and Linux on each push | `backend/tests/`, `.github/workflows/tests.yml` |
 | SA-12 Supply chain protection | Partly | JavaScript packages are locked to exact versions. **Python packages are given as minimum versions** (`>=`), so a new install can pull a different version than the one tested | `backend/requirements.txt`, `frontend/package-lock.json` |
 | CP-9 Backup | Owner | How to back up the database file is documented; the owner has to do it and protect the copies | `docs/deployment.md` |
-| MP-6 Media sanitization | Partly | Applications and assessments can be deleted in the program. SQLite may keep deleted data in free pages until the file is compacted | `backend/store.py` |
+| MP-6 Media sanitization | In place | Applications and assessments can be deleted. The database overwrites deleted rows (secure_delete), and the file is rewritten after the one-time masking of old data | `backend/db.py`, `backend/store.py` |
 
 ## Not covered by the program
 
@@ -59,9 +59,8 @@ and the decision to accept the remaining risk all belong to the owner. On a PC h
 
 ## Gaps to close, in order
 
-1. **SC-28: typed-in secrets in stored automation files.** Remove or mask them before saving, as is already done for web code,
-   without hiding them from later scans; and recommend BitLocker for the database's drive.
+1. **SC-28: encryption of the database file.** Typed-in secrets are now masked before saving (done 2026-12-10). The file
+   itself is still plain: use BitLocker on the PC, or add encryption of the file.
 2. **IA-2: multi-factor sign-in.** Add one-time codes (an authenticator app) for local accounts, at least for administrators.
 3. **SA-12: Python packages not locked.** Add a lock file with exact, tested versions.
 4. **AU-9: newest audit entries.** Add a scheduled export of the log's head hash to a separate place.
-5. **MP-6: deleted data in the database file.** Compact the file after deletions.

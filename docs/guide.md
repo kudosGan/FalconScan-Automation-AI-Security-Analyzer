@@ -120,6 +120,11 @@ ITSG-33 numbers its controls like NIST 800-53, so the ITSG-33 list follows the N
 as SA-12 and AU-3(3), which ITSG-33 does not have, is left out. ITSG-33 is a risk management process: these numbers are evidence for some
 technical controls of a profile such as PBMM, not an authorization.
 
+Typed-in passwords, keys and tokens in uploaded files are replaced by a stand-in of the same shape (for example
+`ghp_QQQQ…7777`) before the file or the scan result is saved, so Falcon Scan never stores the real value and later scans still
+report it. Downloading an application's files gives the masked copy. Data saved by an older version is masked once when the server
+starts, and the audit log records how many rows changed. The database file itself is not encrypted: on a PC, turn on BitLocker.
+
 When ITSG-33 is ticked in the SA&A report, the report adds an **ITSG-33 coverage** table. Paste the control list of the profile you
 assess against (for example PBMM from ITSG-33 Annex 4A) into **Controls in the profile**, and give it a name. Numbers such as
 `AC-02 (05)` are read as `AC-2(5)`. The report then lists every control of the profile as **Open findings**, **Checked: no open

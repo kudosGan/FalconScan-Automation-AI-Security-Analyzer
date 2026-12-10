@@ -771,6 +771,9 @@ def install(app) -> None:
     @asynccontextmanager
     async def lifespan(a):
         db.conn()                         # create the database on start-up so the first request does not pay for it
+        masked = store.mask_saved_secrets()
+        if masked:
+            audit.log("system", "data.secrets.masked", "", {"rows": masked})
         scheduler.start()
         try:
             async with inner(a) as state:

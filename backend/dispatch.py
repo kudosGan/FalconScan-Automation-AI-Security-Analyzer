@@ -4,6 +4,7 @@ Order: web application (code or live site), then model-driven (Dataverse) soluti
 """
 import agentscan
 import customrules
+import secretmask
 import modeldriven
 import rpascan
 import scanner
@@ -22,7 +23,7 @@ def kind_of(content) -> str | None:
 
 def scan_any(filename: str, content: dict, policy: dict | None = None) -> dict:
     result = _scan(filename, content, policy)
-    return customrules.apply(result, content, (policy or {}).get("custom"))
+    return secretmask.mask_json(customrules.apply(result, content, (policy or {}).get("custom")))
 
 
 def _scan(filename: str, content: dict, policy: dict | None) -> dict:
