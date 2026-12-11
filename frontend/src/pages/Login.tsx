@@ -32,6 +32,8 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [token, setToken] = useState("");
+  const [code, setCode] = useState("");
+  const [askCode, setAskCode] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -40,7 +42,10 @@ export default function Login() {
     setErr("");
     if (setupRequired && password !== again) { setErr("The two passwords do not match."); return; }
     setBusy(true);
-    try { await (setupRequired ? setup(username, password, displayName, token) : login(username, password)); }
+    try {
+      if (setupRequired) await setup(username, password, displayName, token);
+      else if ((await login(username, password, askCode ? code : "")) === "code") { setAskCode(true); setCode(""); }
+    }
     catch (x) { setErr((x as Error).message); }
     finally { setBusy(false); }
   };
@@ -84,8 +89,15 @@ export default function Login() {
             </details>
           </>
         )}
+        {askCode && (
+          <>
+            <label>Code from your authenticator app
+              <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" autoFocus required /></label>
+            <p className="muted">Type the 6-digit code your app shows now. Lost your phone? Type one of your recovery codes, or ask an administrator to reset two-step sign-in.</p>
+          </>
+        )}
         {err && <p className="error" role="alert">{err}</p>}
-        <button className="btn big" disabled={busy}>{busy ? "Please wait…" : setupRequired ? "Create account" : "Sign in"}</button>
+        <button className="btn big" disabled={busy}>{busy ? "Please wait…" : setupRequired ? "Create account" : askCode ? "Check code" : "Sign in"}</button>
       </form>
     </div>
   );

@@ -59,7 +59,11 @@ export const api = {
 
   // ---- application accounts and roles ----
   accountState: () => request<AccountState>("/account/state"),
-  accountLogin: (username: string, password: string) => request<{ user: SessionUser }>("/account/login", { method: "POST", ...json({ username, password }) }),
+  accountLogin: (username: string, password: string, code = "") =>
+    request<{ user?: SessionUser; mfaRequired?: boolean }>("/account/login", { method: "POST", ...json({ username, password, code }) }),
+  mfaStart: () => request<{ secret: string; uri: string }>("/account/mfa/start", { method: "POST" }),
+  mfaConfirm: (code: string) => request<{ recoveryCodes: string[]; user: SessionUser }>("/account/mfa/confirm", { method: "POST", ...json({ code }) }),
+  mfaOff: (password: string, code: string) => request<{ user: SessionUser }>("/account/mfa/off", { method: "POST", ...json({ password, code }) }),
   accountSetup: (username: string, password: string, displayName: string, setupToken: string) =>
     request<{ user: SessionUser }>("/account/setup", { method: "POST", ...json({ username, password, displayName, setupToken }) }),
   accountLogout: () => request<unknown>("/account/logout", { method: "POST" }),
@@ -67,6 +71,7 @@ export const api = {
 
   // ---- administration ----
   adminUsers: () => request<AdminUser[]>("/admin/users"),
+  adminResetMfa: (id: number) => request<AdminUser>(`/admin/users/${id}/mfa/reset`, { method: "POST" }),
   adminCreateUser: (u: { username: string; password: string; role: Role; displayName: string }) => request<AdminUser>("/admin/users", { method: "POST", ...json(u) }),
   adminUpdateUser: (id: number, patch: Partial<{ role: Role; active: boolean; password: string; displayName: string; unlock: boolean }>) =>
     request<AdminUser>(`/admin/users/${id}`, { method: "PATCH", ...json(patch) }),

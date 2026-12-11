@@ -14,7 +14,10 @@ type SessionState = {
   directory: boolean;                  // Active Directory or LDAP sign-in is set up on the server
   user: SessionUser | null;
   notice: string;
-  login: (username: string, password: string) => Promise<void>;
+  /** Resolves to "code" when the password was right and the authenticator code is needed too. */
+  login: (username: string, password: string, code?: string) => Promise<"code" | void>;
+  /** Replace the signed-in user after a change to their own account (two-step sign-in on or off). */
+  refreshUser: (u: SessionUser) => void;
   setup: (username: string, password: string, displayName: string, setupToken: string) => Promise<void>;
   logout: () => Promise<void>;
   can: (role: Role) => boolean;
@@ -55,10 +58,15 @@ export function SessionProvider({ children, staticSite = false }: { children: Re
     return () => window.removeEventListener("falcon:unauthorized", onOut);
   }, []);
 
-  const login: SessionState["login"] = async (username, password) => { const r = await api.accountLogin(username, password); setUser(r.user); setNotice(""); };
+  const login: SessionState["login"] = async (username, password, code) => {
+    const r = await api.accountLogin(username, password, code);
+    if (r.mfaRequired || !r.user) return "code";
+    setUser(r.user); setNotice("");
+  };
+  const refreshUser = (u: SessionUser) => setUser(u);
   const setup: SessionState["setup"] = async (u, p, n, t) => { const r = await api.accountSetup(u, p, n, t); setUser(r.user); setSetupRequired(false); setNotice(""); };
   const logout = async () => { try { await api.accountLogout(); } finally { setUser(null); setNotice(""); } };
   const can = (role: Role) => !authEnabled || (user !== null && RANK[user.role] >= RANK[role]);
 
-  return <Ctx.Provider value={{ staticSite, ready, authEnabled, setupRequired, github, githubHint, directory, user, notice, login, setup, logout, can }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ staticSite, ready, authEnabled, setupRequired, github, githubHint, directory, user, notice, login, setup, logout, can, refreshUser }}>{children}</Ctx.Provider>;
 }

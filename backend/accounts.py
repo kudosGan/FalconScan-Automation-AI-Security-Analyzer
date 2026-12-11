@@ -23,6 +23,7 @@ import access
 import audit
 import db
 import directory
+import mfa
 
 ROLES = {"viewer": 1, "assessor": 2, "admin": 3}
 MIN_PASSWORD = 12
@@ -80,7 +81,8 @@ def public(row) -> dict:
     return {"id": row["id"], "username": row["username"], "displayName": row["display_name"] or row["username"], "role": row["role"],
             "active": bool(row["active"]), "createdAt": row["created_at"], "lastLogin": row["last_login"],
             "locked": row["locked_until"] > _now(), "source": row["source"], "groups": json.loads(row["groups_json"] or "[]"),
-            "directoryStatus": row["directory_status"]}
+            "directoryStatus": row["directory_status"], "mfa": bool(row["mfa_enabled"]),
+            "mfaSetupRequired": not row["mfa_enabled"] and mfa.required_for({"source": row["source"], "role": row["role"]})}
 
 
 def count_users() -> int:
@@ -161,7 +163,7 @@ def change_own_password(user_id: int, current: str, new: str, keep_token: str | 
         c.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (user_id, keep))
 
 
-def authenticate(username: str, password: str) -> dict:
+def authenticate(username: str, password: str, code: str = "") -> dict:
     username = username.strip().lower()
     row = db.conn().execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
     msg = "Incorrect username or password."
@@ -175,6 +177,14 @@ def authenticate(username: str, password: str) -> dict:
         verify_password(password, _DUMMY)
         raise AuthError("Too many failed attempts. Try again in a few minutes, or ask an administrator to unlock the account.", "locked")
     ok = verify_password(password, row["password_hash"])
+    method, bad_code = "", False
+    if ok and row["active"] and row["mfa_enabled"]:
+        if not code.strip():
+            raise AuthError("Enter the code from your authenticator app.", "mfa_required")
+        method = mfa.check(row["id"], code) or ""
+        ok = bool(method)
+        bad_code = not ok                              # a wrong code counts like a wrong password towards the lock
+        msg = "That code is not right. Type the newest code from your authenticator app, or a recovery code."
     if not ok or not row["active"]:
         if not ok:
             fails = row["failed_count"] + 1
@@ -183,11 +193,11 @@ def authenticate(username: str, password: str) -> dict:
                     c.execute("UPDATE users SET failed_count=0, locked_until=? WHERE id=?", (_now() + LOCK_SECONDS, row["id"]))
                 else:
                     c.execute("UPDATE users SET failed_count=? WHERE id=?", (fails, row["id"]))
-            raise AuthError(msg, "locked_now" if fails >= MAX_FAILS else "bad_password")
+            raise AuthError(msg, "locked_now" if fails >= MAX_FAILS else "bad_code" if bad_code else "bad_password")
         raise AuthError(msg, "inactive")
     with db.tx() as c:
         c.execute("UPDATE users SET failed_count=0, locked_until=0, last_login=? WHERE id=?", (datetime.now(timezone.utc).isoformat(), row["id"]))
-    return public(get_user(row["id"]))
+    return {**public(get_user(row["id"])), **({"mfaMethod": method} if method else {})}
 
 
 def _authenticate_directory(typed: str, password: str, msg: str) -> dict:

@@ -187,6 +187,14 @@ back it up. Set `FALCON_AUTH=off` to go back to single-user mode (no sign-in, da
 **Roles.** `viewer` reads everything and can make reports; `assessor` also scans, manages applications, triages, files tickets and manages schedules;
 `admin` also manages users, sees the audit log and can delete all assessments. The server enforces roles; the screens only hide what you cannot do.
 
+**Two-step sign-in.** A local account can turn on a second step with the **Two-step** button at the top: an authenticator app on a
+phone (any app that takes a time-based setup key) then gives a 6-digit code needed at every sign-in. Ten one-time recovery codes are shown
+once, for a lost phone, and an administrator can reset it under Administration ▸ Users (**Reset two-step**), which also signs the person out.
+Wrong codes count towards the account lock like wrong passwords, and a code cannot be used twice. `FALCON_MFA_REQUIRED=admins` makes it
+compulsory for administrators and `all` for every local account: until they set it up, they can do nothing else. Directory and GitHub
+accounts use their own provider's sign-in, so set the second step up there. The app's setup key is stored in the database like the
+password hashes, so the database still needs protecting.
+
 **Passwords and sessions.** 12+ characters, hashed with scrypt. Five wrong passwords lock the account for 15 minutes (an admin can unlock it).
 Sessions end after 2 idle hours or 12 hours in all; changing a role or password ends that user's sessions at once. The session cookie is HttpOnly and
 SameSite=Strict, and every change request must carry the `X-Falcon-CSRF` header. If you serve this over a network, put it behind HTTPS and set

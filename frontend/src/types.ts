@@ -75,7 +75,9 @@ export type FixResult = {
 
 // ---- accounts, shared data, schedules and tickets ----
 export type Role = "viewer" | "assessor" | "admin";
-export type SessionUser = { id: number; username: string; displayName: string; role: Role; source?: string };
+export type SessionUser = { id: number; username: string; displayName: string; role: Role; source?: string;
+  /** Two-step sign-in is on for this account. */ mfa?: boolean;
+  /** The server requires two-step sign-in for this account and it is not set up yet: nothing else works until it is. */ mfaSetupRequired?: boolean };
 export type AccountState = { authEnabled: boolean; setupRequired: boolean; github?: boolean; directory?: boolean; user: SessionUser | null;
   /** Why GitHub sign-in is off: names of settings the server cannot see (never values). Sent only before the first account exists. */
   githubHint?: { missing: string[]; empty: string[]; similar: string[] } };

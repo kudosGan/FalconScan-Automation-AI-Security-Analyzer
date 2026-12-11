@@ -136,7 +136,9 @@ CREATE TABLE IF NOT EXISTS audit (
 ADDED_COLUMNS = {"app_questionnaire": {"notes_json": "TEXT NOT NULL DEFAULT '[]'"},
                  "users": {"source": "TEXT NOT NULL DEFAULT 'local'", "external_id": "TEXT NOT NULL DEFAULT ''",
                            "login_name": "TEXT NOT NULL DEFAULT ''", "groups_json": "TEXT NOT NULL DEFAULT '[]'",
-                           "directory_status": "TEXT NOT NULL DEFAULT ''"}}
+                           "directory_status": "TEXT NOT NULL DEFAULT ''", "mfa_secret": "TEXT NOT NULL DEFAULT ''",
+                           "mfa_enabled": "INTEGER NOT NULL DEFAULT 0", "mfa_last_step": "INTEGER NOT NULL DEFAULT 0",
+                           "mfa_recovery_json": "TEXT NOT NULL DEFAULT '[]'"}}
 
 
 def _migrate(c: sqlite3.Connection) -> None:

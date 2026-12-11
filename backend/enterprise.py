@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 import access
 import accounts
+import mfa
 import assistant
 import audit
 import db
@@ -79,6 +80,8 @@ async def gate_middleware(request: Request, call_next):
     if (method, path) not in PUBLIC:
         if user is None:
             return JSONResponse({"detail": "Sign in required."}, status_code=401)
+        if user.get("mfaSetupRequired") and not path.startswith("/account/"):
+            return JSONResponse({"detail": "Set up two-step sign-in first."}, status_code=403)
         need = needed_role(method, path)
         if accounts.ROLES[user["role"]] < accounts.ROLES[need]:
             await run_in_threadpool(audit.log, user["username"], "access.denied", f"{method} {path}"[:200], {"needed": need}, client_ip(request), user["role"])
@@ -130,6 +133,19 @@ class Creds(BaseModel):
     password: str
 
 
+class Login(Creds):
+    code: str = ""
+
+
+class MfaCode(BaseModel):
+    code: str
+
+
+class MfaOff(BaseModel):
+    password: str
+    code: str
+
+
 class Setup(Creds):
     displayName: str = ""
     setupToken: str = ""
@@ -171,18 +187,23 @@ def account_setup(body: Setup, request: Request, response: Response):
 
 
 @account.post("/account/login")
-def account_login(body: Creds, request: Request, response: Response):
+def account_login(body: Login, request: Request, response: Response):
     ip = client_ip(request)
     try:
-        user = accounts.authenticate(body.username, body.password)
+        user = accounts.authenticate(body.username, body.password, body.code)
     except accounts.AuthError as e:
         who = body.username.strip().lower()[:64] or "?"
+        if e.reason == "mfa_required":
+            return {"mfaRequired": True}                # password right; no session until the code is given too
         audit.log(who, "login.blocked" if e.reason == "locked" else "login.fail", "", {"reason": e.reason}, ip)
         if e.reason == "locked_now":
             audit.log(who, "account.locked", who, {}, ip)
         raise HTTPException(401, str(e))
+    method = user.pop("mfaMethod", "")
     _set_cookie(response, request, accounts.create_session(user["id"], ip, request.headers.get("user-agent", "")))
-    audit.log(user["username"], "login.success", "", {}, ip, user["role"])
+    audit.log(user["username"], "login.success", "", {"twoStep": method} if method else {}, ip, user["role"])
+    if method == "recovery":
+        audit.log(user["username"], "mfa.recovery_code_used", user["username"], {"left": mfa.recovery_left(user["id"])}, ip, user["role"])
     return {"user": user}
 
 
@@ -204,6 +225,41 @@ def account_password(body: PasswordChange, request: Request):
         raise bad(e)
     audit.log(u["username"], "password.change", u["username"], {}, client_ip(request), u["role"])
     return {"status": "changed"}
+
+
+@account.post("/account/mfa/start")
+def account_mfa_start(request: Request):
+    u = me(request)
+    if u.get("source", "local") != "local":
+        raise HTTPException(400, "Two-step sign-in for this account is set up with its own sign-in provider.")
+    try:
+        return mfa.start(u["id"])
+    except mfa.MfaError as e:
+        raise bad(e)
+
+
+@account.post("/account/mfa/confirm")
+def account_mfa_confirm(body: MfaCode, request: Request):
+    u = me(request)
+    try:
+        codes = mfa.confirm(u["id"], body.code)
+    except mfa.MfaError as e:
+        raise bad(e)
+    audit.log(u["username"], "mfa.on", u["username"], {}, client_ip(request), u["role"])
+    return {"recoveryCodes": codes, "user": accounts.public(accounts.get_user(u["id"]))}
+
+
+@account.post("/account/mfa/off")
+def account_mfa_off(body: MfaOff, request: Request):
+    u = me(request)
+    if mfa.required_for(u):
+        raise HTTPException(403, "Two-step sign-in is required for your account on this server, so it cannot be turned off.")
+    row = accounts.get_user(u["id"])
+    if not accounts.verify_password(body.password, row["password_hash"]) or not mfa.check(u["id"], body.code):
+        raise HTTPException(400, "The password or the code is not right.")
+    mfa.turn_off(u["id"])
+    audit.log(u["username"], "mfa.off", u["username"], {}, client_ip(request), u["role"])
+    return {"user": accounts.public(accounts.get_user(u["id"]))}
 
 
 # ---- administration ----------------------------------------------------------------------------------------
@@ -239,6 +295,19 @@ def admin_create_user(body: NewUser, request: Request):
     a = me(request)
     audit.log(a["username"], "user.create", u["username"], {"role": u["role"]}, client_ip(request), a["role"])
     return u
+
+
+@admin.post("/admin/users/{uid}/mfa/reset")
+def admin_reset_mfa(uid: int, request: Request):
+    """For a lost phone: the person sets two-step sign-in up again at the next sign-in (when it is required) or from the menu."""
+    a = me(request)
+    target = accounts.get_user(uid)
+    if not target:
+        raise HTTPException(404, "Unknown account.")
+    mfa.turn_off(uid)
+    accounts.end_all_sessions(uid)
+    audit.log(a["username"], "mfa.reset", target["username"], {}, client_ip(request), a["role"])
+    return accounts.public(accounts.get_user(uid))
 
 
 @admin.patch("/admin/users/{uid}")

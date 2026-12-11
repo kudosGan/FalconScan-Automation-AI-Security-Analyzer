@@ -48,7 +48,8 @@ function Users() {
                     onChange={(e) => setReset({ id: u.id, password: e.target.value })} />
                     <button onClick={() => act(async () => { await api.adminUpdateUser(u.id, { password: reset.password }); setReset(null); }, `Password reset for ${u.username}; their sessions were ended.`)}>Save</button>
                     <button onClick={() => setReset(null)}>Cancel</button></span>
-                : <button onClick={() => setReset({ id: u.id, password: "" })}>Reset password</button>}</td>
+                : <><button onClick={() => setReset({ id: u.id, password: "" })}>Reset password</button>
+                  {u.mfa && <button title="For a lost phone: turns two-step sign-in off and ends their sessions" onClick={() => act(() => api.adminResetMfa(u.id), `Two-step sign-in reset for ${u.username}; their sessions were ended.`)}>Reset two-step</button>}</>}</td>
             </tr>
           ))}
         </tbody>

@@ -16,6 +16,7 @@ import Results from "./pages/Results";
 import NewScan from "./pages/NewScan";
 import ScanRun from "./pages/ScanRun";
 import Workbench from "./pages/Workbench";
+import TwoStepDialog from "./components/workbench/TwoStepDialog";
 
 /** The landing page and the login page are public. Everything else needs a signed-in user (unless sign-in is switched off). */
 function Protected() {
@@ -23,6 +24,7 @@ function Protected() {
   const where = useLocation();
   if (!ready) return <p className="muted" style={{ padding: 40, textAlign: "center" }}>{notice || "Loading…"}</p>;
   if (authEnabled && !user) return <Navigate to="/login" replace state={{ from: where.pathname + where.search }} />;
+  if (user?.mfaSetupRequired) return <TwoStepDialog required onClose={() => undefined} />;   // the server refuses everything else until it is set up
   return (
     <AuthProvider>
       <ServerDataProvider>

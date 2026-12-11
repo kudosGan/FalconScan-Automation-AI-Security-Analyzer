@@ -18,7 +18,7 @@ the person or department running Falcon Scan has to do, because the program cann
 | AC-6 Least privilege | In place | Three roles: viewer (read only), assessor (scan and triage), admin (users and audit log) | `backend/accounts.py` |
 | AC-7 Unsuccessful logon attempts | In place | Five wrong passwords lock the account for 15 minutes; guesses at unknown directory names are limited too | `backend/accounts.py` |
 | AC-11 / AC-12 Session lock and termination | In place | Sessions end after 2 hours idle or 12 hours in all; an administrator can end all of a user's sessions | `backend/accounts.py` |
-| IA-2 Identification and authentication | Partly | Each person has their own account. **No multi-factor sign-in** is built in. GitHub sign-in relies on the person's GitHub account, which can have MFA, but Falcon Scan does not check that it does | `backend/accounts.py`, `backend/githublogin.py` |
+| IA-2 Identification and authentication | In place for local accounts | Each person has their own account. Two-step sign-in with an authenticator app code (IA-2(1), IA-2(2)) is built in, with single-use codes and recovery codes; `FALCON_MFA_REQUIRED=admins` or `all` makes it compulsory (default: optional). Directory and GitHub accounts rely on their provider's second step, which Falcon Scan does not check | `backend/mfa.py`, `backend/accounts.py` |
 | IA-5 Authenticator management | In place | Passwords: at least 12 characters, common and username-based passwords refused, stored with scrypt and a salt. Session tokens are random and only their hash is stored | `backend/accounts.py` |
 | SC-23 Session authenticity | In place | The session cookie is HttpOnly and SameSite=Strict; every change also needs a custom header, which blocks cross-site requests | `backend/enterprise.py` |
 
@@ -61,6 +61,7 @@ and the decision to accept the remaining risk all belong to the owner. On a PC h
 
 1. **SC-28: encryption of the database file.** Typed-in secrets are now masked before saving (done 2026-12-10). The file
    itself is still plain: use BitLocker on the PC, or add encryption of the file.
-2. **IA-2: multi-factor sign-in.** Add one-time codes (an authenticator app) for local accounts, at least for administrators.
+2. **IA-2: make two-step sign-in compulsory.** It is built (done 2026-12-10) but optional by default. Set
+   `FALCON_MFA_REQUIRED=admins` (or `all`) on every server that holds Protected B data.
 3. **SA-12: Python packages not locked.** Add a lock file with exact, tested versions.
 4. **AU-9: newest audit entries.** Add a scheduled export of the log's head hash to a separate place.
