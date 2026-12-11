@@ -240,9 +240,21 @@ def directory_minutes() -> int:
         return 15
 
 
+def anchor_now(reason: str) -> None:
+    """Copy the audit log's head to the anchor file (FALCON_AUDIT_ANCHOR). A failure is written to the log itself."""
+    try:
+        audit.anchor(reason)
+    except Exception as e:
+        audit.log("system", "audit.anchor_failed", audit.anchor_path(), {"why": str(e)[:200]})
+
+
 def _loop() -> None:
     last_sync = 0.0
+    last_anchor = time.time()
     while not _stop.wait(30):
+        if audit.anchor_path() and time.time() - last_anchor >= audit.anchor_minutes() * 60:
+            last_anchor = time.time()
+            anchor_now("timer")
         try:
             if os.environ.get("FALCON_SCHEDULER", "on").lower() not in ("off", "0", "false"):
                 run_due()
@@ -260,7 +272,7 @@ def _loop() -> None:
 def start() -> None:
     global _thread
     off = os.environ.get("FALCON_SCHEDULER", "on").lower() in ("off", "0", "false")
-    if (off and not directory.configured()) or (_thread and _thread.is_alive()):
+    if (off and not directory.configured() and not audit.anchor_path()) or (_thread and _thread.is_alive()):
         return
     _stop.clear()
     _thread = threading.Thread(target=_loop, name="falcon-scheduler", daemon=True)

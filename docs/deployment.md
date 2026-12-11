@@ -87,6 +87,9 @@ only administrators and those listed can see the application, its saved results,
 without a list stays open to all signed-in users, so **new applications are open until you restrict them**. Folder schedules read the
 folder set by `FALCON_SCAN_ROOT`, which any assessor can schedule, so do not put restricted files there.
 
+Set `FALCON_AUDIT_ANCHOR` to a file on another disk or a network share (see "Audit log" in the guide), so that removal of the newest
+audit entries, or a database put back from an older copy, is noticed.
+
 The audit log records sign-ins, refused access, access list changes, directory sync results, penetration runs, and report exports made
 with the app's buttons. Reports are built in the browser from data the person may already see, so someone determined can copy that data
 without an export entry. Viewing screens is not logged. A downloaded report cannot be taken back.

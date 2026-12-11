@@ -11,4 +11,5 @@
 .chain { font-size:12px; font-weight:600; padding:2px 8px; border-radius:10px; }
 .chain.ok { background:#d1fadf; color:#05603a; }
 .chain.bad { background:#fee4e2; color:#912018; }
+.chain-copy { font-size:12px; color:#475467; }
 .bad-text { color:var(--high); font-weight:600; }

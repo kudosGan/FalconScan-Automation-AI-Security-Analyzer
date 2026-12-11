@@ -96,7 +96,8 @@ export type PentestRun = {
   url: string; pages: string[]; environment: string; confirmed: boolean; kind: "probes" | "access"; signIn?: PentestSignIn; secondSignIn?: PentestSignIn;
 };
 export type AuditEntry = { id: number; ts: string; actor: string; role: string; action: string; target: string; detail: Record<string, unknown>; ip: string; hash: string };
-export type AuditVerify = { ok: boolean; checked: number; brokenAt: number | null; head: string };
+export type AuditAnchors = { configured: boolean; checked: number; last: string | null; lastId: number | null; problem: string | null; brokenAt: number | null };
+export type AuditVerify = { ok: boolean; checked: number; brokenAt: number | null; head: string; anchors?: AuditAnchors };
 export type Schedule = {
   id: number; name: string; sourceType: "application" | "folder"; sourceRef: string; intervalMinutes: number; failOn: string; enabled: boolean;
   nextRun: number; lastRun: number | null; lastStatus: string; lastAssessmentId: string | null; createdBy: string; createdAt: string;

@@ -28,7 +28,7 @@ the person or department running Falcon Scan has to do, because the program cann
 |---|---|---|---|
 | AU-2 / AU-12 Event logging | In place | Sign-ins, failures, access refusals, changes, scans, website checks and library lookups are logged with user, role, time and address | `backend/audit.py`, `backend/enterprise.py` |
 | AU-3 Content of audit records | In place | Who, role, what, target, when (UTC), from where | `backend/audit.py` |
-| AU-9 Protection of audit information | Partly | Entries form a hash chain, so editing or removing one in the middle is detected. Removing the newest entries cannot be detected from inside the database: export the log regularly and keep a copy elsewhere. Passwords and tokens are never written to it | `backend/audit.py` |
+| AU-9 Protection of audit information | In place | Entries form a hash chain, so editing or removing one in the middle is detected. The newest entry number and hash are copied to a file outside the database (`FALCON_AUDIT_ANCHOR`), so removal of the newest entries or a database put back from an older copy is detected too. The owner must set the file and keep it on another disk or share. Passwords and tokens are never written to the log | `backend/audit.py`, `backend/scheduler.py` |
 | AU-11 Audit record retention | Owner | The log is never trimmed by the program. Decide how long to keep exports | |
 
 ## System and communications protection (SC)
@@ -65,4 +65,5 @@ and the decision to accept the remaining risk all belong to the owner. On a PC h
    `FALCON_MFA_REQUIRED=admins` (or `all`) on every server that holds Protected B data.
 3. **SA-12: Python packages.** Locked to exact, tested versions with hashes (done 2026-12-10). Keep the lock files up to date
    when a package has a security fix.
-4. **AU-9: newest audit entries.** Add a scheduled export of the log's head hash to a separate place.
+4. **AU-9: newest audit entries.** The head hash is copied to a file outside the database (done 2026-12-10). Set
+   `FALCON_AUDIT_ANCHOR` to a file on another disk or share on every server that holds Protected B data.

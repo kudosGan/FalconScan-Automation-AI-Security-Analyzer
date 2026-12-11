@@ -87,7 +87,12 @@ function Audit() {
         <button onClick={() => load()}>Refresh</button>
         <a className="btn ghost" href="/api/admin/audit.csv" download>Export CSV</a>
         {verify && <span className={verify.ok ? "chain ok" : "chain bad"} title={`Head ${verify.head}`}>
-          {verify.ok ? `Log intact (${verify.checked} entries)` : `Log altered at entry ${verify.brokenAt}`}</span>}
+          {verify.ok ? `Log intact (${verify.checked} entries)`
+            : verify.anchors?.problem ?? `Log altered at entry ${verify.brokenAt}`}</span>}
+        {verify?.anchors && <span className="chain-copy" title="FALCON_AUDIT_ANCHOR: the newest entry number and hash, copied outside the database">
+          {!verify.anchors.configured ? "No outside copy of the log head is set up"
+            : verify.anchors.last ? `Outside copy: entry ${verify.anchors.lastId}, ${new Date(verify.anchors.last).toLocaleString()}`
+            : "Outside copy set up, none saved yet"}</span>}
       </div>
       {err && <p className="error">{err}</p>}
       <table className="grid">

@@ -203,8 +203,15 @@ reset by email, and throttling by address (there is throttling per account).
 
 **Audit log.** Administration > Audit log lists sign-ins (including failures and lock-outs), refused requests, user changes, scans, report exports,
 assessment deletions, triage changes, schedules and tickets, never passwords or tokens. Each entry stores the fingerprint of the one before it, so an edit
-or deletion in the middle shows as "Log altered". Removing the newest entries cannot be detected from inside the database, so export the CSV (it ends with
-the head fingerprint) on a schedule and keep a copy elsewhere.
+or deletion in the middle shows as "Log altered". Removing the newest entries, or putting back an older copy of the database, cannot be detected from
+inside the database. For that, set `FALCON_AUDIT_ANCHOR` to a file **outside** the database folder, ideally on another disk or a network share where
+the Falcon Scan account may add but others cannot change. The newest entry number and its fingerprint are added to that file at start-up, at shut-down
+and, when the log has changed, every `FALCON_AUDIT_ANCHOR_MINUTES` (default 60). Each line also holds the fingerprint of the line before it. The audit
+screen then checks the database against the newest saved copy and shows "Outside copy: entry N, time". If entries were removed, the database was put
+back from an older copy, or the file was edited, it shows the problem in red, and no new line is written until an administrator has looked into it
+(each refused attempt is logged as `audit.anchor_failed`). After the investigation, keep the old file as evidence and start a new one. A person with
+full control of the server can still change both, so a copy held by someone else (for example a log collector reading the file) is stronger. The CSV export
+still ends with the head fingerprint.
 
 **Scheduled scans.** Schedules tab: re-scan a saved application every hour, 6 hours, day or week, or a folder on the server (only under `FALCON_SCAN_ROOT`).
 Each run is stored as an assessment, and the result says whether the release gate would pass, ignoring findings marked Fixed, Accepted risk or Noise.

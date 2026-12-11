@@ -843,10 +843,12 @@ def install(app) -> None:
         masked = store.mask_saved_secrets()
         if masked:
             audit.log("system", "data.secrets.masked", "", {"rows": masked})
+        scheduler.anchor_now("start-up")
         scheduler.start()
         try:
             async with inner(a) as state:
                 yield state
         finally:
             scheduler.stop()
+            scheduler.anchor_now("shut-down")
     app.router.lifespan_context = lifespan
