@@ -243,6 +243,8 @@ uvicorn server:app --host 0.0.0.0 --port 8000
 - Set `FALCON_SETUP_TOKEN` before the first visit from another computer. The first administrator is created with it.
 - Every response carries a strict Content-Security-Policy and the usual protection headers.
 - Run a single process with a persistent disk for `FALCON_DB` (SQLite), and back that file up.
+- Python packages are locked. `requirements.txt` holds the exact tested version of every package, with hashes, and pip refuses a download whose hash does not match. Do not edit it by hand: change the direct list in `requirements.in` (or `requirements-dev.in` for test tools), then rebuild both lock files with
+  `uv pip compile requirements.in --universal --python-version 3.11 --generate-hashes -o requirements.txt` and the same command for `requirements-dev.in` → `requirements-dev.txt`, and run the tests.
 - For development keep using `uvicorn main:app` with `npm run dev`.
 
 ## Public website (landing page only)

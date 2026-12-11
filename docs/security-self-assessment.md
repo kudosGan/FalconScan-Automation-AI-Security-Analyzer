@@ -47,8 +47,8 @@ the person or department running Falcon Scan has to do, because the program cann
 | CM-6 Configuration settings | In place | Secure defaults: sign-in on, scheduler and online lookups only when chosen | `backend/enterprise.py` |
 | CM-7 Least functionality | In place | Uploaded files and code are never run; the public website holds no application code | `frontend/src/siteMain.tsx` |
 | SI-10 Information input validation | Partly | Uploaded files are read as data and never run. Source code .zip files have size and count limits; other uploads have no size limit of their own | `backend/webscan.py`, `backend/store.py` |
-| SA-11 Developer testing | In place | About 740 automated tests run on Windows and Linux on each push | `backend/tests/`, `.github/workflows/tests.yml` |
-| SA-12 Supply chain protection | Partly | JavaScript packages are locked to exact versions. **Python packages are given as minimum versions** (`>=`), so a new install can pull a different version than the one tested | `backend/requirements.txt`, `frontend/package-lock.json` |
+| SA-11 Developer testing | In place | About 750 automated tests run on Windows and Linux on each push | `backend/tests/`, `.github/workflows/tests.yml` |
+| SA-12 Supply chain protection | In place | JavaScript and Python packages are locked to exact, tested versions. Python installs check each download against a recorded hash, so a changed or swapped package is refused. Test runs install from the same lock | `backend/requirements.txt`, `backend/requirements.in`, `frontend/package-lock.json` |
 | CP-9 Backup | Owner | How to back up the database file is documented; the owner has to do it and protect the copies | `docs/deployment.md` |
 | MP-6 Media sanitization | In place | Applications and assessments can be deleted. The database overwrites deleted rows (secure_delete), and the file is rewritten after the one-time masking of old data | `backend/db.py`, `backend/store.py` |
 
@@ -63,5 +63,6 @@ and the decision to accept the remaining risk all belong to the owner. On a PC h
    itself is still plain: use BitLocker on the PC, or add encryption of the file.
 2. **IA-2: make two-step sign-in compulsory.** It is built (done 2026-12-10) but optional by default. Set
    `FALCON_MFA_REQUIRED=admins` (or `all`) on every server that holds Protected B data.
-3. **SA-12: Python packages not locked.** Add a lock file with exact, tested versions.
+3. **SA-12: Python packages.** Locked to exact, tested versions with hashes (done 2026-12-10). Keep the lock files up to date
+   when a package has a security fix.
 4. **AU-9: newest audit entries.** Add a scheduled export of the log's head hash to a separate place.
