@@ -1,5 +1,5 @@
 import "./Landing.css";
-import AppLink, { LIVE_APP } from "../components/AppLink";
+import AppLink, { LIVE_APP, LOCAL_APP } from "../components/AppLink";
 import Logo from "../components/Logo";
 import SiteHeader from "../components/SiteHeader";
 import { BRAND, TUTORIAL_URL } from "../brand";
@@ -35,8 +35,8 @@ const needs: { icon: IconName; title: string; text: string }[] = [
 
 export default function Landing() {
   const { authEnabled, user, staticSite } = useSession();
-  const local = staticSite && !LIVE_APP;      // this public website has no application behind it
-  const cta = local ? { to: "#local", text: "Run it on your PC" } : !authEnabled || user ? { to: "/workbench", text: "Open workbench" } : { to: "/login", text: "Login to start scanning" };
+  const local = staticSite && (!LIVE_APP || LOCAL_APP);      // this public website has no application of its own behind it
+  const cta = staticSite && !LIVE_APP ? { to: "#local", text: "Run it on your PC" } : !authEnabled || user ? { to: "/workbench", text: "Open workbench" } : { to: "/login", text: "Login to start scanning" };
   return (
     <div className="site">
       <SiteHeader />
@@ -49,6 +49,7 @@ export default function Landing() {
         <AppLink className="btn big" to={cta.to}>{cta.text}</AppLink>{" "}
         <a className="btn big ghost" href="#platforms">See what it scans</a>{" "}
         <a className="btn big ghost" href={TUTORIAL_URL} target="_blank" rel="noopener noreferrer">Tutorial: learn Falcon Scan</a>
+        {staticSite && LOCAL_APP && <p className="hero-note">Login opens Falcon Scan running on your own PC. Not installed yet? See <a href="#local">Run it on your PC</a>.</p>}
       </section>
 
       <section id="platforms" className="band">
