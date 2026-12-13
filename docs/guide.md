@@ -123,7 +123,16 @@ technical controls of a profile such as PBMM, not an authorization.
 Typed-in passwords, keys and tokens in uploaded files are replaced by a stand-in of the same shape (for example
 `ghp_QQQQ…7777`) before the file or the scan result is saved, so Falcon Scan never stores the real value and later scans still
 report it. Downloading an application's files gives the masked copy. Data saved by an older version is masked once when the server
-starts, and the audit log records how many rows changed. The database file itself is not encrypted: on a PC, turn on BitLocker.
+starts, and the audit log records how many rows changed.
+
+**The database file is encrypted** (SQLCipher, AES-256). The key is taken from `FALCON_DB_KEY` (64 hexadecimal characters) if set,
+otherwise from a key file next to the database (`falconscan.db.key`, or `FALCON_DB_KEY_FILE`), made on the first start. On Windows the
+key file opens only for the Windows account that made it, so copying the database and key to another account or computer does not
+open it. A database from an older version is encrypted once at start-up (audit entry `data.encrypted`) and the plain file is
+overwritten and deleted. With a missing or wrong key the program stops with a message; it never starts a new, empty database in its
+place. **Keep a copy of the key apart from the backups**: `python dbcrypt.py show-key` (in `backend`) prints it. Without it a backup
+cannot be read. `FALCON_DB_ENCRYPTION=off` keeps a plain file. BitLocker on the PC is still advised: it also covers the operating
+system's temporary files and old disk blocks.
 
 When ITSG-33 is ticked in the SA&A report, the report adds an **ITSG-33 coverage** table. Paste the control list of the profile you
 assess against (for example PBMM from ITSG-33 Annex 4A) into **Controls in the profile**, and give it a name. Numbers such as

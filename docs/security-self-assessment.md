@@ -37,7 +37,7 @@ the person or department running Falcon Scan has to do, because the program cann
 |---|---|---|---|
 | SC-7 Boundary protection | Partly | Started on a PC without `--host`, it listens on 127.0.0.1 only, so other computers cannot reach it. The shared-server command in the guide uses `--host 0.0.0.0`, which opens it to the network: use that only behind HTTPS and a firewall. Website checks refuse private and internal addresses unless an administrator allows them. The optional AI assistant must be on the same computer | `backend/webfetch.py`, `backend/assistant.py` |
 | SC-8 Transmission confidentiality | Partly | On one PC, traffic never leaves the computer. A shared server must sit behind HTTPS (the Linux setup uses nginx); the cookie is marked Secure and HSTS is sent when HTTPS is used. Outbound calls (OSV.dev, CISA, GitHub, Jira, Azure DevOps) use HTTPS | `backend/server.py`, `deploy/` |
-| SC-28 Protection of information at rest | Partly | Typed-in passwords, keys and tokens are replaced by a stand-in of the same shape before any uploaded file or scan result is saved or sent back, so the real value is never stored and later scans still report it. Data saved by older versions is masked once at start-up. The database file itself is not encrypted: on a PC, turn on BitLocker. Personal data in uploaded files (names, emails) is kept as uploaded | `backend/secretmask.py`, `backend/store.py` |
+| SC-28 Protection of information at rest | In place | The whole database file is encrypted (SQLCipher, AES-256), including users, uploaded files, results and the audit log. The key comes from the server's secret store (`FALCON_DB_KEY`) or a key file that, on Windows, opens only for the same Windows account. Older plain databases are encrypted once and the plain file overwritten. Typed-in passwords, keys and tokens are also replaced by a stand-in before saving, so the real value is never stored. The owner keeps the key apart from backups; BitLocker is still advised for temporary files | `backend/dbcrypt.py`, `backend/db.py`, `backend/secretmask.py` |
 | SC-18 Mobile code / browser protections | In place | Content-Security-Policy allows only the program's own scripts; framing is refused; no referrer is sent | `backend/server.py` |
 
 ## Configuration management, integrity and acquisition (CM, SI, SA)
@@ -49,7 +49,7 @@ the person or department running Falcon Scan has to do, because the program cann
 | SI-10 Information input validation | Partly | Uploaded files are read as data and never run. Source code .zip files have size and count limits; other uploads have no size limit of their own | `backend/webscan.py`, `backend/store.py` |
 | SA-11 Developer testing | In place | About 750 automated tests run on Windows and Linux on each push | `backend/tests/`, `.github/workflows/tests.yml` |
 | SA-12 Supply chain protection | In place | JavaScript and Python packages are locked to exact, tested versions. Python installs check each download against a recorded hash, so a changed or swapped package is refused. Test runs install from the same lock | `backend/requirements.txt`, `backend/requirements.in`, `frontend/package-lock.json` |
-| CP-9 Backup | Owner | How to back up the database file is documented; the owner has to do it and protect the copies | `docs/deployment.md` |
+| CP-9 Backup | Owner | How to back up the database file and keep its encryption key apart is documented; the owner has to do it and protect the copies | `docs/deployment.md` |
 | MP-6 Media sanitization | In place | Applications and assessments can be deleted. The database overwrites deleted rows (secure_delete), and the file is rewritten after the one-time masking of old data | `backend/db.py`, `backend/store.py` |
 
 ## Not covered by the program
@@ -59,8 +59,8 @@ and the decision to accept the remaining risk all belong to the owner. On a PC h
 
 ## Gaps to close, in order
 
-1. **SC-28: encryption of the database file.** Typed-in secrets are now masked before saving (done 2026-12-10). The file
-   itself is still plain: use BitLocker on the PC, or add encryption of the file.
+1. **SC-28: encryption of the database file.** Typed-in secrets are masked before saving, and the database file is encrypted
+   (both done 2026-12-10). Keep the key apart from backups, and on Linux give it as `FALCON_DB_KEY` from a secret store.
 2. **IA-2: make two-step sign-in compulsory.** It is built (done 2026-12-10) but optional by default. Set
    `FALCON_MFA_REQUIRED=admins` (or `all`) on every server that holds Protected B data.
 3. **SA-12: Python packages.** Locked to exact, tested versions with hashes (done 2026-12-10). Keep the lock files up to date

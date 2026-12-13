@@ -19,6 +19,8 @@ backend/data/
 *.db
 *.db-shm
 *.db-wal
+*.db.encrypting*
+*.db.plain-old
 *.sqlite
 *.sqlite3
 

@@ -46,8 +46,13 @@ Open `http://localhost:8000` on that computer. The container has no browser for 
 
 ## Backups and updates
 
-Stop the program, then copy the database file (and its `-wal` file if present), or use SQLite's backup command while it runs. Back up
-before updating: new versions add database columns on start, and going back to an older version has not been tested.
+Stop the program, then copy the database file (and its `-wal` file if present). Back up before updating: new versions add database
+columns on start, and going back to an older version has not been tested.
+
+The database is encrypted, so a backup is only useful with its key. Run `python dbcrypt.py show-key` once in `backend` and keep the
+value in a password safe or sealed envelope, **not** with the backups. On a Linux server or in a container, prefer to give the key as
+`FALCON_DB_KEY` from the host's secret store: the default key file sits next to the database, on the same disk. To restore on another
+computer, put the database file back and start with `FALCON_DB_KEY` set to the saved value.
 
 ## Without internet access
 

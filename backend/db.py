@@ -1,14 +1,16 @@
 """Shared server-side storage (SQLite).
 
 One file holds users, sessions, applications, assessments, triage state, settings, schedules, tickets and the audit log.
-The location is FALCON_DB (default backend/data/falconscan.db). SQLite needs no install; the tables are plain so a move to
-another database later only means changing this module.
+The location is FALCON_DB (default backend/data/falconscan.db). The file is encrypted with SQLCipher (see dbcrypt.py); the
+tables are plain SQL so a move to another database later only means changing this module.
 """
 import os
 import pathlib
 import sqlite3
 import threading
 from contextlib import contextmanager
+
+import dbcrypt
 
 _local = threading.local()
 _init_lock = threading.Lock()
@@ -161,8 +163,12 @@ def conn() -> sqlite3.Connection:
         cache = _local.conns = {}
     if p not in cache:
         pathlib.Path(p).parent.mkdir(parents=True, exist_ok=True)
-        c = sqlite3.connect(p, timeout=15, isolation_level=None)      # autocommit; transactions are explicit
-        c.row_factory = sqlite3.Row
+        if dbcrypt.enabled():                                         # the file is encrypted (see dbcrypt.py)
+            c = dbcrypt.connect(p)
+            c.row_factory = dbcrypt._driver().Row
+        else:
+            c = sqlite3.connect(p, timeout=15, isolation_level=None)  # autocommit; transactions are explicit
+            c.row_factory = sqlite3.Row
         c.execute("PRAGMA journal_mode=WAL")
         c.execute("PRAGMA foreign_keys=ON")
         c.execute("PRAGMA secure_delete=ON")       # deleted rows are overwritten, not left readable in the file

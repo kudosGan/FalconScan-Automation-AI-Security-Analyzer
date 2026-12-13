@@ -20,6 +20,7 @@ import mfa
 import assistant
 import audit
 import db
+import dbcrypt
 import directory
 import githublogin
 import questionnaire
@@ -839,7 +840,9 @@ def install(app) -> None:
 
     @asynccontextmanager
     async def lifespan(a):
-        db.conn()                         # create the database on start-up so the first request does not pay for it
+        db.conn()                         # create (or encrypt) the database on start-up so the first request does not pay for it
+        if db.path() in dbcrypt.migrated:
+            audit.log("system", "data.encrypted", "", {"how": "SQLCipher AES-256, plain copy overwritten"})
         masked = store.mask_saved_secrets()
         if masked:
             audit.log("system", "data.secrets.masked", "", {"rows": masked})
