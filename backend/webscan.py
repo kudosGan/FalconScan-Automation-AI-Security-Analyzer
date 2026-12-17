@@ -28,6 +28,7 @@ import vulnlib
 import containerconf
 import pycode
 import javacode
+import phpcode
 import webfetch
 import secretmask
 from modeldriven import (JS_EVAL, JS_HTML, JS_POSTMESSAGE, JS_STORAGE, _lines, _listed, _secret_values, _strip_comments)
@@ -38,7 +39,7 @@ ENVIRONMENTS = ("Development", "Test", "Production")
 PHASES = ("Before release", "After release", "Routine check")
 HIDDEN = "***redacted***"
 
-TEXT_FILES = re.compile(r"(?i)(\.(js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|less|vue|svelte|cs|cshtml|sql|tf|tfvars|bicep|bicepparam|py|java)|(^|/)\.env(\.[\w.\-]+)?|(^|/)(next|vite)\.config\.\w+|(^|/)(package|vercel|netlify)\.json|(^|/)appsettings(\.[\w\-]+)?\.json|(^|/)(web|app)(\.\w+)?\.config|(^|/)netlify\.toml)$")
+TEXT_FILES = re.compile(r"(?i)(\.(js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|less|vue|svelte|cs|cshtml|sql|tf|tfvars|bicep|bicepparam|py|java|php|phtml)|(^|/)\.env(\.[\w.\-]+)?|(^|/)(next|vite)\.config\.\w+|(^|/)(package|vercel|netlify)\.json|(^|/)appsettings(\.[\w\-]+)?\.json|(^|/)(web|app)(\.\w+)?\.config|(^|/)netlify\.toml)$")
 # Build pipelines and package settings, read for the supply chain checks.
 SUPPLY_FILES = (supplychain.PIPELINE, supplychain.PACKAGE_SETTINGS, supplychain.PROJECT_FILE)
 # A secret typed into a pipeline or package settings file, which is not quoted the way program code is.
@@ -46,9 +47,9 @@ PIPELINE_SECRET = re.compile(r"""(?im)^[ \t]*(?:-[ \t]+)?(?:ENV[ \t]+|ARG[ \t]+|
 NPM_TOKEN = re.compile(r"""(?i)(?:_authToken|_auth|_password|npmAuthToken)\s*[=:]\s*["']?([^\s"'$<{*]{8,300})""")
 NUGET_PASSWORD = re.compile(r"""(?i)key\s*=\s*"(?:ClearTextPassword|Password|apikey)"\s+value\s*=\s*"([^"%$]{4,300})\"""")
 # Program code in other languages is reported as not checked, so that it is never mistaken for code that passed.
-OTHER_CODE = re.compile(r"(?i)\.(php|phtml|kt|rb|go|rs|vb|fs|aspx|ascx|ashx|asmx|jsp|cfm|pl|swift|c|cpp)$")
+OTHER_CODE = re.compile(r"(?i)\.(kt|rb|go|rs|vb|fs|aspx|ascx|ashx|asmx|jsp|cfm|pl|swift|c|cpp)$")
 SKIP_DIRS = {"obj", "node_modules", ".next", ".git", "dist", "build", "out", "coverage", "vendor", ".vercel", ".cache", ".turbo", ".terraform", "__macosx", ".venv", "venv", "site-packages", "__pycache__", ".gradle"}
-TEST_FILE = re.compile(r"(?i)(^|/)(__tests__|__mocks__|tests?|e2e|cypress)/|\.(test|spec|stories)\.\w+$|\.tests?/|(?-i:Tests?)\.cs$|(^|/)(test_[^/]+|[^/]+_test|conftest)\.py$|(^|/)src/test/|(?-i:Tests?|IT)\.java$")
+TEST_FILE = re.compile(r"(?i)(^|/)(__tests__|__mocks__|tests?|e2e|cypress)/|\.(test|spec|stories)\.\w+$|\.tests?/|(?-i:Tests?)\.cs$|(^|/)(test_[^/]+|[^/]+_test|conftest)\.py$|(^|/)src/test/|(?-i:Tests?|IT)\.java$|(?-i:Test)\.php$")
 BUILD_DIR = re.compile(r"(?i)^(dist|build)[-_]")          # such as dist-site or build_prod
 # Words joined by dashes, such as autocomplete="current-password" or a class name, are labels rather than credentials.
 LABEL = re.compile(r"^[a-z]+(-[a-z]+)+$")
@@ -368,6 +369,10 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None =
     if hosts:
         add("Medium", "WEB-NET-001", "Unencrypted HTTP address", f"{label} uses http:// for: {_listed(hosts)}.", sid, jp)
     if base.startswith(".env"):
+        debug = [m.start() for m in re.finditer(r"(?im)^[ \t]*(?:APP_DEBUG|DEBUG|FLASK_DEBUG|DJANGO_DEBUG)\s*=\s*[\"']?(?:true|1|on|yes)[\"']?\s*$", code)]
+        if debug and not re.search(r"(?i)\.(example|sample|dist|template|local|dev|development|test|testing)$", base):
+            add("Medium", "WEB-CODE-004", "Debug mode or unsafe framework setting",
+                f"{label} turns debug mode on ({_lines(code, debug)}). Debug pages show code, settings and sometimes secrets.", sid, [*jp, "env-debug"])
         return
     if low.endswith(".sql"):
         codesec.check_sql_file(label, text, add, sid, jp)
@@ -377,6 +382,12 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None =
         return
     if low.endswith(".py"):
         pycode.check(label, path, text, add, sid, jp)                      # Python syntax tree, with data followed inside each function
+        return
+    if phpcode.BLADE_FILE.search(path):
+        phpcode.check_blade(label, text, add, sid, jp)
+        return
+    if phpcode.PHP_FILE.search(path):
+        phpcode.check(label, path, text, add, sid, jp)                     # PHP: functions and top-level code, request data followed in each
         return
     if javacode.JAVA_FILE.search(path):
         javacode.check(label, path, _strip_comments(text), add, sid, jp)    # Java: methods split by braces, request data followed inside each

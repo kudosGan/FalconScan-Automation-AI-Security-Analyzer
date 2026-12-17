@@ -381,7 +381,21 @@ and `anyRequest().permitAll()`; `@CrossOrigin` without origins; and write mappin
 `@RolesAllowed`. **Spring settings** (`application*.properties` and `.yml`) are checked for stack traces in error answers, the H2
 console, every Actuator endpoint exposed, debug mode, insecure session cookies and logged SQL, and their typed passwords are hidden.
 Tests under `src/test/` are checked for secrets only. `samples/java/risky` shows each problem and `samples/java/fixed` the same
-app fixed. PHP, Kotlin, Ruby, Go and other program files are still listed as **not scanned** (`WEB-COV-001`).
+app fixed.
+
+**PHP** (`.php`, `.phtml`: plain PHP, Laravel, Symfony and WordPress) is split into functions, and the code outside functions is one
+more block, because much PHP runs from top to bottom. `$_GET`, `$_POST`, `$_REQUEST`, `$_COOKIE`, `$_FILES`, `php://input`, Laravel's
+`$request->input()` and `request()`, Symfony's `$request->query->get()`, and untyped or `string` parameters of controller methods count
+as request data. It is followed through `=` and `.=`, including `"$variables"` inside double quotes. Casts and calls such as `(int)`,
+`intval()`, `htmlspecialchars()`, `basename()` and `escapeshellarg()` make a value safe wherever they appear in a joined string, and a
+request value used only as a key into a fixed array (an allow-list) is accepted. Besides the rules shared with Python and Java, it
+reports `include`/`require` of a request-chosen file (`WEB-BD-002`), backtick commands, `unserialize()` without
+`allowed_classes => false`, cURL and Guzzle with certificate checks off, `LIBXML_NOENT`, `display_errors` and `phpinfo()`, `md5()` or
+`sha1()` of passwords, `rand()`/`mt_rand()`/`uniqid()` for tokens, CSRF `$except = ['*']`, `Access-Control-Allow-Origin: *`, Laravel
+write routes in `routes/web.php` or `routes/api.php` outside an `auth` middleware group, and `{!! !!}` in Blade templates. A `.env`
+file with `APP_DEBUG=true` (or `DEBUG`, `FLASK_DEBUG`) is reported, except `.env.example` and similar. `samples/php/risky` shows each
+problem and `samples/php/fixed` the same app fixed. Kotlin, Ruby, Go and other program files are still listed as **not scanned**
+(`WEB-COV-001`).
 To try these checks, upload `samples/Panda Test .NET.zip` (made-up, deliberately unsafe code).
 
 **Supply chain checks** (`WEB-DEP-*`, `WEB-CI-*`) read `package.json` (and whether a lock file is with it), NuGet project and settings
