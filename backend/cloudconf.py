@@ -17,7 +17,7 @@ HIDDEN = "***redacted***"
 SECRET_WORD = r"(?:password|passwd|secret|api_?key|access_?key|private_?key|token|connection_?string)"
 # A quoted value given to a secret-looking name. References such as var.password are not quoted, so they are left alone.
 INFRA_SECRET = re.compile(rf"""(?im)\b(?P<name>[\w\-]*{SECRET_WORD}[\w\-]*)["']?\s*[:=]\s*(?P<q>["'])(?P<v>(?:(?!(?P=q))[^\n$]){{6,300}})(?P=q)""")
-NOT_A_SECRET = re.compile(r"(?i)(name|_?id|arn|path|url|uri|version|ttl|type|length|expiry|enabled|policy)$")
+NOT_A_SECRET = re.compile(r"(?i)(name|_?id|arn|path|url|uri|version|ttl|type|length|expiry|enabled|policy|http_tokens|tokens_required)$")
 ENV_SECRET = re.compile(rf"""(?im)^\s*-?\s*name:\s*["']?[\w.\-]*{SECRET_WORD}[\w.\-]*["']?\s*\r?\n\s*value:\s*["']?([^"'\s#$][^"'\r\n#]{{3,300}}?)["']?\s*(?:#.*)?$""")
 RISKY_PORTS = (22, 23, 445, 1433, 1521, 2375, 3306, 3389, 5432, 5984, 6379, 9200, 11211, 27017)
 ANYWHERE = re.compile(r"""["'](?:0\.0\.0\.0/0|::/0)["']|\b(?:source_address_prefix|sourceAddressPrefix)(?:es)?\s*[:=]\s*\[?\s*["'](?:\*|Internet|Any)["']""")
@@ -47,6 +47,46 @@ SETTINGS = (
     (r"""\b(?:public_access_cidrs|authorized_ip_ranges|api_server_authorized_ip_ranges|security_ips|ip_whitelist|allowed_ips?|ip_range_filter)\s*=\s*\[[^\]]*["']0\.0\.0\.0(?:/0)?["']"""
      r"""|\bmaster_authorized_networks_config\s*\{[^{}]*\{[^{}]*\bcidr_block\s*=\s*["']0\.0\.0\.0/0["']""",
      "001", "High", "allow-all", "allows every internet address to reach a service that should be limited"),
+    (r"""\bdefault_action\s*=\s*["']Allow["']|\bdefaultAction\s*:\s*['"]Allow['"]""", "001", "Medium", "default-allow",
+     "lets every network reach the storage or vault unless a rule says otherwise (default action Allow)"),
+    (r"\btransparent_data_encryption_enabled\s*=\s*false\b|\baws_ebs_encryption_by_default\b[^{]*\{[^}]*\benabled\s*=\s*false\b",
+     "003", "Medium", "tde-off", "turns off encryption of stored data"),
+    (r"""\bftps_state\s*=\s*["']AllAllowed["']|\bftpsState\s*:\s*['"]AllAllowed['"]""", "015", "Medium", "ftp", "allows plain FTP, which sends passwords unencrypted"),
+    (r"\bremote_debugging_enabled\s*=\s*true\b|\bremoteDebuggingEnabled\s*:\s*true\b", "015", "Medium", "debug", "leaves remote debugging on"),
+    (r"\bauto_minor_version_upgrade\s*=\s*false\b|\bautoMinorVersionUpgrade\s*:\s*false\b|\benable_automatic_updates\s*=\s*false\b"
+     r"""|\bautomatic_updates_enabled\s*=\s*false\b|\bpatch_mode\s*=\s*["']Manual["']|\benableAutomaticUpdates\s*:\s*false\b""",
+     "011", "Medium", "updates-off", "turns off automatic security updates"),
+    (r"\bshared_access_key_enabled\s*=\s*true\b|\ballowSharedKeyAccess\s*:\s*true\b|\blocal_authentication_(?:enabled\s*=\s*true|disabled\s*=\s*false)\b"
+     r"|\badmin_enabled\s*=\s*true\b|\badminUserEnabled\s*:\s*true\b",
+     "008", "Medium", "shared-keys", "allows sign-in with shared keys or a built-in admin account instead of named identities"),
+    (r"\b(?:deletion_protection|deletion_protection_enabled)\s*=\s*false\b|\bbackup_retention_period\s*=\s*0\b|\bskip_final_snapshot\s*=\s*true\b"
+     r"|\bpurge_protection_enabled\s*=\s*false\b|\benablePurgeProtection\s*:\s*false\b",
+     "010", "Low", "protection-off", "turns off deletion protection or backups"),
+    (r"""\btier\s*=\s*["']Free["']|\bpricingTier\s*:\s*['"]Free['"]""", "012", "Low", "defender-free",
+     "leaves Microsoft Defender for Cloud on the free tier, so threats to this resource type are not detected"),
+)
+
+# Resources and the settings they must have, per CIS AWS and Azure Foundations (Terraform). (resource type, test, rule, severity, what is missing)
+def _has(pattern: str):
+    return lambda inside: re.search(pattern, inside) is not None
+
+
+REQUIRED = (
+    ("aws_cloudtrail", _has(r"\bis_multi_region_trail\s*=\s*true\b"), "012", "Medium", "does not record every region"),
+    ("aws_cloudtrail", _has(r"\benable_log_file_validation\s*=\s*true\b"), "012", "Medium", "does not sign its log files, so changes to them go unnoticed"),
+    ("aws_cloudtrail", _has(r"\bkms_key_id\s*="), "012", "Low", "does not encrypt its logs with a customer key"),
+    ("aws_cloudtrail", lambda t: not re.search(r"\benable_logging\s*=\s*false\b", t), "012", "High", "has logging turned off"),
+    ("aws_kms_key", _has(r"\benable_key_rotation\s*=\s*true\b"), "013", "Medium", "is not rotated every year"),
+    ("azurerm_key_vault_key", _has(r"\b(expiration_date|rotation_policy)\b"), "013", "Low", "has no expiry date or rotation policy"),
+    ("azurerm_key_vault_secret", _has(r"\bexpiration_date\b"), "013", "Low", "has no expiry date"),
+    ("azurerm_key_vault", _has(r"\bpurge_protection_enabled\s*=\s*true\b"), "010", "Low", "can be erased for good before its retention ends (no purge protection)"),
+    ("aws_instance", _has(r"""\bhttp_tokens\s*=\s*["']required["']"""), "014", "Medium", "allows instance metadata version 1"),
+    ("aws_launch_template", _has(r"""\bhttp_tokens\s*=\s*["']required["']"""), "014", "Medium", "allows instance metadata version 1"),
+    ("aws_iam_access_key", lambda t: False, "009", "Medium", "creates a long-lived access key"),
+)
+BICEP_REQUIRED = (
+    ("Microsoft.KeyVault/vaults", _has(r"\benablePurgeProtection\s*:\s*true\b"), "010", "Low", "can be erased for good before its retention ends (no purge protection)"),
+    ("Microsoft.Compute/virtualMachines", lambda t: not re.search(r"\benableAutomaticUpdates\s*:\s*false\b", t), "011", "Medium", "has automatic updates turned off"),
 )
 
 
@@ -194,7 +234,46 @@ def _check_infra(label: str, text: str, add, sid: str, jp: list) -> None:
     if service_all:
         add("Medium", "WEB-CLOUD-004", "Permission to do everything",
             f"{label} allows every action of a whole service on every resource ({_lines(code, service_all)}). Name the actions and resources that are needed.", sid, [*jp, "service-all"])
-    titles = {"001": "Network open to the whole internet", "002": "Storage or database open to the public", "003": "Encryption turned off or outdated", "004": "Permission to do everything"}
+    missing: dict[tuple[str, str], list] = {}
+    for header, own, start, everything_inside in _blocks(code):
+        tf = re.match(r"""\s*resource\s+["']([\w\-]+)["']\s+["']([\w\-]+)["']""", header)
+        bicep = re.match(r"""\s*resource\s+(\w+)\s+'([\w.\-/]+)@""", header)
+        if tf:
+            kind, who, checks = tf.group(1), f"{tf.group(1)}.{tf.group(2)}", REQUIRED
+        elif bicep:
+            kind, who, checks = bicep.group(2), f"{bicep.group(1)} ({bicep.group(2)})", BICEP_REQUIRED
+        else:
+            continue
+        for rtype, ok, rule, severity, why in checks:
+            if rtype == kind and not ok(everything_inside):
+                missing.setdefault((rule, severity), []).append(f"{who} {why} (line {code.count(chr(10), 0, start) + 1})")
+        if kind == "aws_iam_account_password_policy":
+            length = re.search(r"\bminimum_password_length\s*=\s*(\d+)", everything_inside)
+            reuse = re.search(r"\bpassword_reuse_prevention\s*=\s*(\d+)", everything_inside)
+            weak = ([f"minimum length {length.group(1) if length else 'not set'} (CIS asks for 14)"] if not length or int(length.group(1)) < 14 else []) + \
+                   ([f"reuse prevention {reuse.group(1) if reuse else 'not set'} (CIS asks for 24)"] if not reuse or int(reuse.group(1)) < 24 else [])
+            if weak:
+                missing.setdefault(("008", "Medium"), []).append(f"{who}: {_listed(weak)}")
+    # Resources that need a companion resource somewhere in the same file
+    companions = (
+        (r"""resource\s+["']aws_vpc["']""", r"""resource\s+["']aws_flow_log["']""", "012", "Low", "a VPC without flow logs, so network traffic is not recorded"),
+        (r"""resource\s+["']aws_s3_bucket["']""", r"aws:SecureTransport", "003", "Low",
+         "S3 buckets with no policy that refuses plain HTTP (aws:SecureTransport)"),
+        (r"""resource\s+["']aws_s3_bucket["']""", r"""resource\s+["']aws_s3_bucket_versioning["']|\bversioning\s*\{[^}]*\benabled\s*=\s*true""", "010", "Low",
+         "S3 buckets with no versioning, so deleted or overwritten files cannot be recovered"),
+        (r"""resource\s+["']azurerm_(mssql|sql)_server["']""", r"extended_auditing_policy", "012", "Low", "a SQL server without auditing"),
+        (r"""resource\s+["']azurerm_network_security_group["']""", r"""resource\s+["']azurerm_network_watcher_flow_log["']""", "012", "Low",
+         "network security groups without flow logs"),
+    )
+    for has, needs, rule, severity, why in companions:
+        if re.search(has, code) and not re.search(needs, code):
+            missing.setdefault((rule, severity), []).append(why)
+    titles = {"001": "Network open to the whole internet", "002": "Storage or database open to the public", "003": "Encryption turned off or outdated",
+              "004": "Permission to do everything", "008": "Weak password or key-based access", "009": "Long-lived access key created in code",
+              "010": "Backups or deletion protection not set", "011": "Automatic security updates turned off", "012": "Audit logging off or incomplete",
+              "013": "Encryption key not rotated or expiring", "014": "Instance metadata version 1 allowed", "015": "Remote debugging or plain FTP turned on"}
+    for (rule, severity), found in sorted(missing.items()):
+        add(severity, f"WEB-CLOUD-{rule}", titles[rule], f"{label}: {_listed(found, 6)}.", sid, [*jp, f"cis-{rule}-{severity.lower()}"])
     for pattern, rule, severity, key, why in SETTINGS:
         hits = [m.start() for m in re.finditer(pattern, code)]
         if hits:
@@ -506,3 +585,26 @@ ALTERNATIVES = {
 }
 FIXES.update(K8S_FIXES)
 ALTERNATIVES.update(K8S_ALTERNATIVES)
+
+FIXES.update({
+    "WEB-CLOUD-008": ["Set the account password policy to at least 14 characters and prevent reuse of the last 24 passwords.",
+                      "Turn off shared keys and built-in admin accounts, and sign in with named identities (Entra ID or IAM roles)."],
+    "WEB-CLOUD-009": ["Do not create access keys in code. Use IAM roles for services and single sign-on for people."],
+    "WEB-CLOUD-010": ["Turn on deletion protection, backups with a retention period, versioning for storage, and purge protection for key vaults."],
+    "WEB-CLOUD-011": ["Turn automatic minor version and security updates back on, with a maintenance window."],
+    "WEB-CLOUD-012": ["Record every region with log file validation and encryption, turn on flow logs and database auditing, "
+                      "and use the paid Defender plans for production resources."],
+    "WEB-CLOUD-013": ["Turn on yearly key rotation (enable_key_rotation = true) and give vault keys and secrets an expiry date or rotation policy."],
+    "WEB-CLOUD-014": ["Require metadata version 2: metadata_options { http_tokens = \"required\" }."],
+    "WEB-CLOUD-015": ["Turn remote debugging off and set ftps_state to FtpsOnly or Disabled."],
+})
+ALTERNATIVES.update({
+    "WEB-CLOUD-008": ("Central identity", "Manage people in one identity provider with MFA, and give services managed identities."),
+    "WEB-CLOUD-009": ("Short-lived credentials", "Use role assumption or workload identity, which give credentials that expire on their own."),
+    "WEB-CLOUD-010": ("Backup service", "Protect data with the cloud's backup service and a separate backup account."),
+    "WEB-CLOUD-011": ("Managed service tiers", "Use managed services that patch themselves."),
+    "WEB-CLOUD-012": ("Organisation-wide logging", "Turn on audit logging once for the whole organisation, managed by the security team."),
+    "WEB-CLOUD-013": ("Managed keys", "Use provider-managed keys where customer keys are not required."),
+    "WEB-CLOUD-014": ("Account default", "Set IMDSv2 as the default for the whole account."),
+    "WEB-CLOUD-015": ("Deployment pipeline", "Deploy through a pipeline and debug with logs, so FTP and remote debugging are never needed."),
+})

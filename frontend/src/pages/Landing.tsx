@@ -15,7 +15,8 @@ const platforms: { title: string; status: string; text: string; standard?: strin
   { title: "Web applications", status: "Basic checks", text: "Web, Node and .NET code checked for secrets, risky API use, SQL injection patterns and possible backdoors, plus package and build pipeline checks and read-only checks of running sites." },
   { title: "API description files", status: "Full", standard: "OWASP API Security Top 10 (2023): 10 of 10 covered",
     text: "OpenAPI and Swagger files: access to other people's records, admin actions, weak sign-in, fields callers should not set, secret fields in answers, size and rate limits, addresses the server may call, error details, old versions and unchecked webhooks." },
-  { title: "Cloud setup files", status: "Basic checks", text: "Terraform, Bicep, Kubernetes, Dockerfile and Docker Compose: public networks and storage, weak encryption, permission to do everything, powerful containers, root users, secrets in images and state files. Dockerfiles cover CIS Docker Benchmark section 4 and Kubernetes files the OWASP Kubernetes Top 10." },
+  { title: "Cloud setup files", status: "Full", standard: "CIS AWS and Azure Foundations, OWASP Kubernetes Top 10 (2022), CIS Docker Benchmark section 4",
+    text: "Terraform, Bicep, Kubernetes, Dockerfile and Docker Compose: open networks and storage, weak encryption and passwords, full permissions, audit logging, key rotation, backups, updates, metadata v1, risky RBAC, network policies, root and privileged containers, and secrets in images. Every item a file can show is checked; 7 account or process items need other evidence." },
   { title: "Libraries and parts list", status: "Basic checks", text: "An optional check for known vulnerable libraries (npm, NuGet, Python, Java, Go, Ruby, PHP and Rust) that marks flaws attackers are using, and a software parts list (SBOM) to download." },
   { title: "MCP servers and AI agents", status: "Active", text: "MCP configs and agent definitions: risky tools, auto-approval, exposed secrets and unsafe prompts." },
   { title: "Automation Anywhere and Blue Prism", status: "Basic checks", text: "Exports are scanned for secrets and plain-HTTP addresses. Vendor-specific rules are not yet built." },
@@ -56,7 +57,7 @@ export default function Landing() {
 
       <section id="platforms" className="band">
         <h2>What it scans</h2>
-        <p className="legend muted"><span className="pill full">Full</span> every item of the named public standard has a rule and a test.{" "}
+        <p className="legend muted"><span className="pill full">Full</span> every item of the named public standard that a file can show has a rule and a test; the rest are listed as needing other evidence.{" "}
           <span className="pill on">Active</span> rules written for that product's own format.{" "}
           <span className="pill basic">Basic checks</span> common mistakes only, such as typed-in passwords and plain HTTP; not a full review.</p>
         <div className="cards">

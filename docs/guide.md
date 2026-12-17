@@ -394,6 +394,26 @@ CloudFormation, JSON Kubernetes files and live cloud accounts are not checked. H
 so they are reported once as "not scanned" with the count; run `helm template` and scan the result. These checks have been tried on public
 practice projects with deliberately weak settings, not on real company files.
 
+**Terraform and Bicep** are also checked against the recommendations of the **CIS AWS Foundations Benchmark (v3.0)** and the
+**CIS Microsoft Azure Foundations Benchmark (v2.1)** that a file can show (`rules.CIS_CLOUD` lists each one and its rules):
+
+| Rule | What the file shows |
+|---|---|
+| `WEB-CLOUD-008` | Account password policy shorter than 14 or reuse prevention under 24; shared keys or built-in admin accounts allowed |
+| `WEB-CLOUD-009` | Long-lived access keys created in code (`aws_iam_access_key`) |
+| `WEB-CLOUD-010` | Deletion protection, backups, final snapshot, S3 versioning or Key Vault purge protection turned off or missing |
+| `WEB-CLOUD-011` | Automatic minor version or security updates turned off |
+| `WEB-CLOUD-012` | CloudTrail not in every region, not validated, not encrypted or turned off; VPCs or NSGs without flow logs; SQL without auditing; Defender left on Free |
+| `WEB-CLOUD-013` | KMS keys without yearly rotation; Key Vault keys and secrets without expiry or rotation |
+| `WEB-CLOUD-014` | EC2 instances and launch templates that allow metadata version 1 |
+| `WEB-CLOUD-015` | Remote debugging on, or plain FTP allowed, on App Service |
+
+These add to the network, public access, encryption (now also S3 without a plain-HTTP deny, storage default network Allow, TDE off) and
+permission checks above. Some checks look for a companion resource in the same file (a flow log for a VPC, versioning and an
+`aws:SecureTransport` policy for a bucket, auditing for a SQL server). Four recommendations are account settings or alerts that a file
+cannot show (root MFA and keys, Entra ID MFA and guest settings, metric alarms, activity log alerts): show other evidence for them.
+`samples/cloud/risky` shows every checkable recommendation and `samples/cloud/fixed` the same setup with each one fixed.
+
 **Kubernetes files** are also checked against every risk of the **OWASP Kubernetes Top 10 (2022)**:
 
 | Risk | Rule | What the files show |
