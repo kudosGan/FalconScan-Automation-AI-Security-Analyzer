@@ -394,8 +394,21 @@ reports `include`/`require` of a request-chosen file (`WEB-BD-002`), backtick co
 `sha1()` of passwords, `rand()`/`mt_rand()`/`uniqid()` for tokens, CSRF `$except = ['*']`, `Access-Control-Allow-Origin: *`, Laravel
 write routes in `routes/web.php` or `routes/api.php` outside an `auth` middleware group, and `{!! !!}` in Blade templates. A `.env`
 file with `APP_DEBUG=true` (or `DEBUG`, `FLASK_DEBUG`) is reported, except `.env.example` and similar. `samples/php/risky` shows each
-problem and `samples/php/fixed` the same app fixed. Kotlin, Ruby, Go and other program files are still listed as **not scanned**
-(`WEB-COV-001`).
+problem and `samples/php/fixed` the same app fixed.
+
+**Go** (`.go`: net/http, Gin, Echo, Fiber, chi, gorilla/mux, GORM) is split into functions; closures such as Gin handlers stay with
+the function that registers them. `r.URL.Query()`, `r.FormValue()`, headers and cookies, `mux.Vars(r)`, `chi.URLParam()`, `c.Query()`,
+`c.Param()` and values decoded from `r.Body` or bound with `c.Bind`/`ShouldBindJSON` count as request data, followed through `:=`, `=`
+and `+=`. `strconv.Atoi()`, `filepath.Base()` and `html.EscapeString()` end the trace, and a path checked with
+`strings.HasPrefix(filepath.Clean(...))` or `filepath.Rel` is accepted. It reports SQL through `database/sql`, sqlx and GORM `Raw`,
+`Where` and `Order`; `exec.Command` of a request-chosen program or through `sh -c`; `text/template` parsed from request data; outside
+calls, file paths and redirects from the request; `fmt.Fprintf(w, ...)` HTML and `template.HTML()` of request data; `InsecureSkipVerify`
+and TLS 1.0/1.1; `ParseUnverified`, unsigned tokens and `jwt.Parse` without a signing-method check; MD5 or SHA for passwords, DES and
+RC4; `math/rand` for tokens; secrets in logs; `Access-Control-Allow-Origin: *` and allow-all CORS; `gin.DebugMode` and
+`net/http/pprof`; and POST, PUT, PATCH or DELETE routes in a file with no authentication middleware. Go's standard library cannot run
+code when loading data and does not fetch XML entities, so those checks do not apply. `_test.go` files are checked for secrets only.
+`samples/go/risky/main.go` shows each problem and `samples/go/fixed/main.go` the same service fixed. Kotlin, Ruby, Rust and other
+program files are still listed as **not scanned** (`WEB-COV-001`).
 To try these checks, upload `samples/Panda Test .NET.zip` (made-up, deliberately unsafe code).
 
 **Supply chain checks** (`WEB-DEP-*`, `WEB-CI-*`) read `package.json` (and whether a lock file is with it), NuGet project and settings
