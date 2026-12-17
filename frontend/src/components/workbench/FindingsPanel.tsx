@@ -98,7 +98,7 @@ export default function FindingsPanel({ tab, onTab, rows, selected, onSelect, lo
                 <>
                   <b>{selected.type}</b>
                   <p>{selected.detail}</p>
-                  <p className="muted">{selected.ruleId} · {selected.classification}<br />{selected.cwe} · {selected.owasp}<br />{selected.source}</p>
+                  <p className="muted">{selected.ruleId} · {selected.classification}<br />{selected.cwe} · {selected.owasp}{selected.owaspApi ? ` · ${selected.owaspApi}` : ""}<br />{selected.source}</p>
                   {selected.controls && <p className="muted">{FRAMEWORKS.map((f) => <span key={f.key}>{f.label}: {controlText(selected.controls, f.key)}<br /></span>)}</p>}
                   <div className="fix-box">
                     <h5>How to fix</h5>

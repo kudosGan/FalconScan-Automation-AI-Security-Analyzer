@@ -1,0 +1,82 @@
+# Panda Test API - RISKY example. Made up for testing Falcon Scan; every address and value is fake.
+# It shows each of the OWASP API Security Top 10 (2023) risks that a description file can reveal.
+openapi: 3.1.0
+info: {title: Panda Test Shop API (risky), version: "1.0"}
+servers:
+  - url: http://api.panda-test.example.invalid/v1                # API8: plain HTTP
+  - url: https://staging.panda-test.example.invalid/v1           # API9: a test server still listed
+security:
+  - basicAuth: []                                                # API2: Basic sign-in
+components:
+  securitySchemes:
+    basicAuth: {type: http, scheme: basic}
+    oldOauth:
+      type: oauth2
+      flows:
+        implicit: {authorizationUrl: "https://login.panda-test.example.invalid/authorize", scopes: {}}   # API2: outdated flow
+  schemas:
+    User:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string, format: email}
+        passwordHash: {type: string}                             # API3: secret field sent back
+    UserUpdate:
+      type: object
+      properties:
+        displayName: {type: string}                              # API4: no maxLength
+        role: {type: string}                                     # API3: caller can set their own role
+    Error:
+      type: object
+      properties:
+        message: {type: string, maxLength: 200}
+        stackTrace: {type: string, maxLength: 5000}              # API8: internal details in errors
+paths:
+  /v1/users/{userId}:                                            # API1: record chosen by an ID
+    parameters:
+      - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}
+        "500": {description: error, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+    patch:
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/UserUpdate"}}}}
+      responses: {"204": {description: saved}}
+  /v1/admin/users/{userId}:                                      # API5: admin action, any signed-in caller
+    delete:
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses: {"204": {description: deleted}}
+  /v1/password-reset:                                            # API6: no rate limit on a sensitive flow
+    post:
+      security: []
+      requestBody: {content: {application/json: {schema: {type: object, properties: {email: {type: string, format: email}}}}}}
+      responses: {"202": {description: sent}}
+  /v1/products:
+    get:
+      parameters:
+        - {name: pageSize, in: query, schema: {type: integer}}   # API4: no maximum page size
+      responses: {"200": {description: ok}}
+  /v1/preview:
+    post:
+      requestBody: {content: {application/json: {schema: {type: object, properties: {url: {type: string, format: uri}}}}}}   # API7
+      responses: {"200": {description: ok}}
+  /v1/orders:
+    post:
+      requestBody: {content: {application/json: {schema: {type: object, properties: {productId: {type: string, format: uuid}}}}}}
+      callbacks:
+        orderShipped:
+          "{$request.body#/callbackUrl}":                        # API10: callback to an address the caller chose
+            post: {responses: {"200": {description: ok}}}
+      responses: {"201": {description: created}}
+  /v2/orders:                                                    # API9: two versions side by side
+    get: {responses: {"200": {description: ok}}}
+  /v1/orders/export:
+    get:
+      deprecated: true                                           # API9: deprecated but still offered
+      responses: {"200": {description: ok}}
+webhooks:
+  paymentReceived:                                               # API10: webhook with no sign-in
+    post:
+      security: []
+      responses: {"200": {description: ok}}

@@ -6,13 +6,15 @@ import { BRAND, TUTORIAL_URL } from "../brand";
 import { useSession } from "../context/SessionContext";
 import PencilIcon, { type IconName } from "../components/PencilIcon";
 
-const platforms: { title: string; status: string; text: string }[] = [
+// "Full" means every item of the named public standard has at least one rule and a test; "standard" names it on the card.
+const platforms: { title: string; status: string; text: string; standard?: string }[] = [
   { title: "Power Automate", status: "Active", text: "Cloud flows and solution .zip files: triggers, actions, connectors, secrets, data flow and DLP policy." },
   { title: "Model-driven apps", status: "Active", text: "Power Platform solutions: security roles, sensitive columns, auditing, form scripts, plug-in registration and environment variables." },
   { title: "UiPath", status: "Active", text: "project.json, .xaml workflows and .nupkg packages: credentials, insecure calls, logging and dependencies." },
   { title: "n8n and Make", status: "Active", text: "Workflow exports: open webhooks, hard-coded secrets, plain HTTP, disabled TLS checks, shell and code steps, SQL built from data and AI services." },
   { title: "Web applications", status: "Basic checks", text: "Web, Node and .NET code checked for secrets, risky API use, SQL injection patterns and possible backdoors, plus package and build pipeline checks and read-only checks of running sites." },
-  { title: "API description files", status: "Basic checks", text: "OpenAPI and Swagger files: actions that need no sign-in, keys or passwords in the address, and APIs offered without encryption." },
+  { title: "API description files", status: "Full", standard: "OWASP API Security Top 10 (2023): 10 of 10 covered",
+    text: "OpenAPI and Swagger files: access to other people's records, admin actions, weak sign-in, fields callers should not set, secret fields in answers, size and rate limits, addresses the server may call, error details, old versions and unchecked webhooks." },
   { title: "Cloud setup files", status: "Basic checks", text: "Terraform, Bicep and Kubernetes: public networks and storage, weak encryption, permission to do everything, powerful containers and state files." },
   { title: "Libraries and parts list", status: "Basic checks", text: "An optional check for known vulnerable libraries (npm, NuGet, Python, Java, Go, Ruby, PHP and Rust) that marks flaws attackers are using, and a software parts list (SBOM) to download." },
   { title: "MCP servers and AI agents", status: "Active", text: "MCP configs and agent definitions: risky tools, auto-approval, exposed secrets and unsafe prompts." },
@@ -54,13 +56,15 @@ export default function Landing() {
 
       <section id="platforms" className="band">
         <h2>What it scans</h2>
-        <p className="legend muted"><span className="pill on">Active</span> rules written for that product's own format.{" "}
+        <p className="legend muted"><span className="pill full">Full</span> every item of the named public standard has a rule and a test.{" "}
+          <span className="pill on">Active</span> rules written for that product's own format.{" "}
           <span className="pill basic">Basic checks</span> common mistakes only, such as typed-in passwords and plain HTTP; not a full review.</p>
         <div className="cards">
           {platforms.map((p) => (
             <div key={p.title} className="card">
-              <span className={"pill " + (p.status === "Active" ? "on" : "basic")}>{p.status}</span>
+              <span className={"pill " + (p.status === "Full" ? "full" : p.status === "Active" ? "on" : "basic")}>{p.status}</span>
               <h3>{p.title}</h3>
+              {p.standard && <p className="standard">{p.standard}</p>}
               <p className="muted">{p.text}</p>
             </div>
           ))}

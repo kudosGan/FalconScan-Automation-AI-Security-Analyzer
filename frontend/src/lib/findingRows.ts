@@ -4,7 +4,7 @@ export type FindingRow = {
   key: string; trace: number; severity: Severity; classification: string; type: string;
   api: string; source: string; sink: string; directory: string;
   ruleId: string; detail: string; stepJson: unknown;
-  cwe: string; owasp: string;
+  cwe: string; owasp: string; owaspApi?: string;
   /** OWASP Low-Code/No-Code Top 10 code; empty for assessments saved before it was recorded. */
   lcnc: string;
   /** Related framework controls; missing on assessments saved before they were recorded. */
@@ -62,7 +62,7 @@ export function toRows(record: ScanRecord | undefined, previous?: ScanRecord): F
           detail: f.detail,
           stepJson: s.json,
           cwe: f.cwe ?? "—",
-          owasp: f.owasp ?? "—",
+          owasp: f.owasp ?? "—", owaspApi: f.owaspApi ?? undefined,
           lcnc: f.lcnc ?? "",
           controls: f.controls,
           fix: f.fix ?? [], example: f.example ?? null, alternative: f.alternative ?? null,

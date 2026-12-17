@@ -24,7 +24,7 @@ export default function RuleLibraryTab({ rules, policy, canEdit, category, onCat
   const categories = useMemo(() => [...new Set(rules.map((r) => r.category))].sort(), [rules]);
   const shown = useMemo(() => rules.filter((r) =>
     (!category || r.category === category) &&
-    (!q || `${r.id} ${r.title} ${r.category} ${r.cwe ?? ""} ${r.owasp ?? ""} ${r.lcnc ?? ""} ${r.lcncTitle ?? ""} ${controlText(r.controls, framework)} ${r.description}`.toLowerCase().includes(q.toLowerCase()))), [rules, category, q, framework]);
+    (!q || `${r.id} ${r.title} ${r.category} ${r.cwe ?? ""} ${r.owasp ?? ""} ${r.owaspApi ?? ""} ${r.lcnc ?? ""} ${r.lcncTitle ?? ""} ${controlText(r.controls, framework)} ${r.description}`.toLowerCase().includes(q.toLowerCase()))), [rules, category, q, framework]);
 
   const edit = (i: number, patch: Partial<CustomRule>) => setDraft((d) => d.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const add = () => setDraft((d) => [...d, { id: "", title: "", severity: "Medium", text: "", fix: "", enabled: true }]);
@@ -87,7 +87,7 @@ export default function RuleLibraryTab({ rules, policy, canEdit, category, onCat
               <tr key={r.id} title={r.description} className={off.has(r.id) ? "off" : ""}>
                 <td><b>{r.id}</b> {r.title}</td><td>{r.category}</td>
                 <td>{policy.severity[r.id] ?? r.severity}{policy.severity[r.id] ? " (changed)" : ""}</td>
-                <td>{r.cwe ?? "—"}</td><td>{r.owasp ?? "—"}</td><td title={r.lcncTitle}>{r.lcnc ?? "—"}</td><td>{controlText(r.controls, framework)}</td><td>{off.has(r.id) ? "Off" : "On"}</td>
+                <td>{r.cwe ?? "—"}</td><td>{r.owasp ?? "—"}{r.owaspApi && <><br /><small>{r.owaspApi}</small></>}</td><td title={r.lcncTitle}>{r.lcnc ?? "—"}</td><td>{controlText(r.controls, framework)}</td><td>{off.has(r.id) ? "Off" : "On"}</td>
               </tr>
             ))}
           </tbody>

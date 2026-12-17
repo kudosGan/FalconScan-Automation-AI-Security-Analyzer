@@ -34,6 +34,21 @@ LCNC = {
     "LCNC-SEC-09": "Asset Management Failures",
     "LCNC-SEC-10": "Security Logging and Monitoring Failures",
 }
+# OWASP API Security Top 10 (2023): every risk and the rules that check for it in a description file.
+OWASP_API = {
+    "API1:2023 Broken Object Level Authorization": ["WEB-APIDOC-005"],
+    "API2:2023 Broken Authentication": ["WEB-APIDOC-001", "WEB-APIDOC-002", "WEB-APIDOC-003", "WEB-APIDOC-006"],
+    "API3:2023 Broken Object Property Level Authorization": ["WEB-APIDOC-007", "WEB-APIDOC-008"],
+    "API4:2023 Unrestricted Resource Consumption": ["WEB-APIDOC-009"],
+    "API5:2023 Broken Function Level Authorization": ["WEB-APIDOC-010"],
+    "API6:2023 Unrestricted Access to Sensitive Business Flows": ["WEB-APIDOC-011"],
+    "API7:2023 Server Side Request Forgery": ["WEB-APIDOC-012"],
+    "API8:2023 Security Misconfiguration": ["WEB-APIDOC-004", "WEB-APIDOC-013"],
+    "API9:2023 Improper Inventory Management": ["WEB-APIDOC-014"],
+    "API10:2023 Unsafe Consumption of APIs": ["WEB-APIDOC-015"],
+}
+API_RISK = {rule: risk for risk, rule_ids in OWASP_API.items() for rule in rule_ids}
+
 _L = {
     "PA-TRG-001": "02", "PA-TRG-002": "09", "PA-TRG-003": "04", "PA-ACT-001": "04", "PA-ACT-002": "03", "PA-ACT-003": "04",
     "PA-ACT-004": "03", "PA-SEC-001": "08", "PA-CFG-001": "08", "PA-CFG-002": "10", "PA-GOV-001": "09", "PA-GOV-002": "02",
@@ -61,6 +76,9 @@ _L = {
     "WEB-CI-003": "06", "WEB-CI-004": "07", "WEB-CI-005": "02",
     "WEB-CLOUD-001": "05", "WEB-CLOUD-002": "05", "WEB-CLOUD-003": "04", "WEB-CLOUD-004": "02", "WEB-CLOUD-005": "05", "WEB-CLOUD-006": "07", "WEB-CLOUD-007": "08",
     "WEB-APIDOC-001": "04", "WEB-APIDOC-002": "04", "WEB-APIDOC-003": "08", "WEB-APIDOC-004": "04",
+    "WEB-APIDOC-005": "02", "WEB-APIDOC-006": "04", "WEB-APIDOC-007": "02", "WEB-APIDOC-008": "03", "WEB-APIDOC-009": "05",
+    "WEB-APIDOC-010": "02", "WEB-APIDOC-011": "05", "WEB-APIDOC-012": "06", "WEB-APIDOC-013": "03", "WEB-APIDOC-014": "09",
+    "WEB-APIDOC-015": "04",
     "WEB-API-004": "06", "WEB-BD-001": "04", "WEB-BD-002": "06", "WEB-BD-003": "07", "WEB-BD-004": "07",
     **{f"WEB-SITE-{n:03d}": c for n, c in enumerate(
         ("04", "04", "04", "04", "04", "05", "05", "05", "05", "05", "05", "04", "05", "04", "04", "05", "08", "08", "08"), start=1)},
@@ -289,6 +307,28 @@ RULES: list[dict] = [
        "Addresses are logged and remembered."),
     _r("WEB-APIDOC-004", "API offered without encryption", "Medium", "API security", "CWE-319", OWASP_A02,
        "Anything sent can be read or changed on the way."),
+    _r("WEB-APIDOC-005", "Record chosen by an ID in the address", "Low", "API security", "CWE-639", OWASP_A01,
+       "Without an ownership check, a caller can read or change another person's record by changing the ID."),
+    _r("WEB-APIDOC-006", "Weak or outdated sign-in method", "Medium", "API security", "CWE-287", OWASP_A07,
+       "Basic sign-in and the OAuth implicit and password flows expose passwords or tokens."),
+    _r("WEB-APIDOC-007", "Caller can set fields the server should decide", "Medium", "API security", "CWE-915", OWASP_A01,
+       "Mass assignment: a caller sends role, price or owner and the server stores it."),
+    _r("WEB-APIDOC-008", "Secret or personal fields sent back to the caller", "High", "API security", "CWE-213", OWASP_A01,
+       "Passwords, keys or personal numbers in an answer can be collected by anyone who can call it."),
+    _r("WEB-APIDOC-009", "No limit on input size or amount", "Low", "API security", "CWE-770", OWASP_A04,
+       "Very large inputs or page sizes can slow or stop the service and raise its costs."),
+    _r("WEB-APIDOC-010", "Admin action open to any signed-in caller", "Medium", "API security", "CWE-285", OWASP_A01,
+       "An ordinary user may be able to call administration actions."),
+    _r("WEB-APIDOC-011", "Sensitive action with no visible limit on repeats", "Low", "API security", "CWE-799", OWASP_A04,
+       "Sign-up, sign-in, codes and payments can be automated and abused."),
+    _r("WEB-APIDOC-012", "API takes an address it may call or send people to", "Medium", "API security", "CWE-918", OWASP_A10,
+       "Server-side request forgery or an open redirect."),
+    _r("WEB-APIDOC-013", "Error answers describe the inside of the server", "Low", "API security", "CWE-209", OWASP_A05,
+       "Stack traces, queries and file names help an attacker."),
+    _r("WEB-APIDOC-014", "Old, test or duplicate API versions listed", "Low", "API security", "CWE-1059", OWASP_A05,
+       "Forgotten versions and test servers are often less protected."),
+    _r("WEB-APIDOC-015", "Data from other services not checked", "Medium", "API security", "CWE-345", OWASP_A08,
+       "Webhooks and callbacks that trust the sender or the address let attackers send or receive data."),
     _r("WEB-CLOUD-001", "Network open to the whole internet", "High", "Cloud setup", "CWE-284", OWASP_A05,
        "Anyone on the internet can try to connect."),
     _r("WEB-CLOUD-002", "Storage or database open to the public", "High", "Cloud setup", "CWE-732", OWASP_A01,
@@ -391,6 +431,8 @@ RULES: list[dict] = [
 for _rule in RULES:
     _rule["lcnc"] = f"LCNC-SEC-{_L[_rule['id']]}"          # a KeyError here means a new rule was added without choosing its category
     _rule["lcncTitle"] = LCNC[_rule["lcnc"]]
+    if _rule["id"] in API_RISK:
+        _rule["owaspApi"] = API_RISK[_rule["id"]]   # OWASP API Security Top 10 (2023)
     _rule["controls"] = controls.for_rule(_rule["id"])     # a KeyError here means the new rule has no control theme
 
 BY_ID = {r["id"]: r for r in RULES}
@@ -399,7 +441,8 @@ SEVERITIES = ("High", "Medium", "Low")
 
 def meta(rule_id: str) -> dict:
     r = BY_ID.get(rule_id, {})
-    return {"cwe": r.get("cwe"), "owasp": r.get("owasp"), "lcnc": r.get("lcnc"), "controls": r.get("controls"), "category": r.get("category", "General")}
+    return {"cwe": r.get("cwe"), "owasp": r.get("owasp"), "owaspApi": r.get("owaspApi"), "lcnc": r.get("lcnc"), "controls": r.get("controls"),
+            "category": r.get("category", "General")}
 
 
 def clean_policy(policy: dict | None) -> tuple[set, dict]:

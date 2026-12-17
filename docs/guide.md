@@ -362,7 +362,25 @@ supplier review; Falcon Scan cannot judge whether a supplier is secure, and cann
 **API description files** (`WEB-APIDOC-*`). An OpenAPI 3 or Swagger 2 file (`.json`, `.yaml` or `.yml`, up to 2 MB) anywhere in the
 uploaded code is recognised by its content. Falcon Scan reports actions that need no sign-in, a description that names no sign-in at all,
 keys or passwords taken in the address, and `http://` server addresses. Sign-in, sign-up, password reset and health addresses are not
-reported as open. It reads only what the file says: a gateway may protect more, and the running API may not match the file. A file that
+reported as open.
+
+The checks cover all ten risks of the **OWASP API Security Top 10 (2023)**, and each finding names its risk (API1 to API10):
+
+| Risk | Rule | What the file shows |
+|---|---|---|
+| API1 Object level access | `WEB-APIDOC-005` | Actions that pick a record by an ID in the address, with no role or scope named |
+| API2 Authentication | `001`, `002`, `003`, `006` | No sign-in, keys in the address, Basic sign-in, OAuth implicit or password flow |
+| API3 Property level access | `007`, `008` | Callers can send fields such as role or price; answers include passwords, keys or personal numbers |
+| API4 Resource use | `009` | Text with no maximum length, lists with no maximum items, page sizes with no maximum |
+| API5 Function level access | `010` | Admin actions that ask only for sign-in |
+| API6 Business flows | `011` | Sign-up, reset, codes and payments with no 429 answer or `x-rate-limit` note |
+| API7 Server-side request forgery | `012` | Inputs that are addresses (url, callback, redirect) |
+| API8 Misconfiguration | `004`, `013` | Plain HTTP; error answers with stack traces or queries |
+| API9 Inventory | `014` | Test or development servers, two versions side by side, deprecated actions |
+| API10 Unsafe consumption | `015` | Webhooks with no sign-in; callbacks over HTTP or to an address the caller chose |
+
+API1, API5 and API6 can only be pointed at from a description: confirm them in the code or by testing with two accounts.
+`samples/api/panda-test-api-risky.yaml` shows every risk and `panda-test-api-fixed.yaml` the same API with each one fixed. It reads only what the file says: a gateway may protect more, and the running API may not match the file. A file that
 cannot be read (including one that uses YAML aliases) is reported as not scanned.
 
 **Cloud setup files** (`WEB-CLOUD-*`). Terraform (`.tf`, `.tfvars`), Bicep and Kubernetes YAML in the uploaded code are checked for
@@ -404,7 +422,20 @@ When problems are found, the server also downloads CISA's public
 [Known Exploited Vulnerabilities list](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) and compares it locally. It is downloaded from CISA's own repository on GitHub
 (`raw.githubusercontent.com`). A match is
 shown as **High**, "Library flaw that attackers are already using": fix it first. No mark does not mean a flaw is safe to leave.
-`FALCON_KEV_LOOKUP=off` turns only this comparison off. No finding means OSV.dev listed nothing for the versions sent. It does not show whether your code uses the
+`FALCON_KEV_LOOKUP=off` turns only this comparison off.
+
+**Patch advice.** Each library finding ends with one line that says what to do:
+
+- **PATCH AVAILABLE: update to X or later** names the one version that fixes every flaw listed for that library.
+- It also says how big the step is. A small update within the same major version is usually safe. A major upgrade, or a 0.x version moving to the next 0.y, may change how the library behaves, so test before release.
+- **PARTIAL PATCH** means updating fixes some flaws but names the ones with no fix yet.
+- **NO PATCH YET** means the database lists no fixed version: limit or replace the package, and check again later.
+- A malicious package is never "patched": remove it.
+
+The scan summary counts the libraries with a patch available and those without a full patch. The versions come from OSV.dev and
+are compared best-effort across version styles, so confirm the version in your package manager before updating.
+
+No finding means OSV.dev listed nothing for the versions sent. It does not show whether your code uses the
 affected part, and does not cover container images or operating system packages.
 
 **Safe penetration checks** (`PT-*` rules) are separate: **Scan ▸ Safe penetration check…**. Unlike everything else, they send test

@@ -7,7 +7,7 @@ export type LoginInfo = { user_code: string; verification_uri: string };
 
 export type Finding = {
   severity: Severity; ruleId: string; title: string; detail: string; location: string; jsonPath?: string[]; fix?: string[];
-  cwe?: string | null; owasp?: string | null; lcnc?: string | null; controls?: Controls | null; category?: string; fingerprint?: string;
+  cwe?: string | null; owasp?: string | null; owaspApi?: string | null; lcnc?: string | null; controls?: Controls | null; category?: string; fingerprint?: string;
   alternative?: { title: string; steps: string[] } | null;
   example?: { before: string; after: string } | null;
 };
@@ -48,7 +48,7 @@ export type Application = {
 
 export type Rule = {
   id: string; title: string; severity: Severity; category: string;
-  cwe: string | null; owasp: string | null; description: string;
+  cwe: string | null; owasp: string | null; owaspApi?: string | null; description: string;
   /** OWASP Low-Code/No-Code Top 10 category, e.g. LCNC-SEC-08, and its name. */
   lcnc?: string; lcncTitle?: string; controls?: Controls;
 };

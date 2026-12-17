@@ -471,7 +471,10 @@ def _check_libraries(content: dict, add, steps: list) -> str:
     if not got["sent"]:
         incomplete("The library check was chosen, but every package was held back as private, so nothing was looked up.")
         return "Not checked: every package was held back as private"
-    steps.append(_step("libraries", "Libraries", "Libraries", {"lookedUp": got["sent"], "withKnownIssues": len(got["findings"])}))
+    patches = {k: sum(1 for f in got["findings"] if f["patch"]["status"] == k) for k in ("available", "partial", "none", "remove")}
+    steps.append(_step("libraries", "Libraries", "Libraries", {"lookedUp": got["sent"], "withKnownIssues": len(got["findings"]),
+                                                               "patchAvailable": patches["available"],
+                                                               "noPatchYet": patches["partial"] + patches["none"]}))
     for f in got["findings"]:
         shown = []
         for i in f["issues"][:4]:
@@ -482,7 +485,8 @@ def _check_libraries(content: dict, add, steps: list) -> str:
         first = (f"FIX FIRST: attackers are already using {_listed(f['exploited'], 4)} (CISA Known Exploited Vulnerabilities list). "
                  if f["exploited"] else "")
         add(f["severity"], "WEB-LIB-001", "Library flaw that attackers are already using" if first else "Library with a known vulnerability",
-            f"{first}{f['name']} {f['version']} ({f['system']}): {'; '.join(shown)}{more}.{note}", "libraries", ["libraries", f["system"], f["name"], f["version"]])
+            f"{first}{f['name']} {f['version']} ({f['system']}): {'; '.join(shown)}{more}.{note} {_patch_text(f)}", "libraries",
+            ["libraries", f["system"], f["name"], f["version"]])
     private = (content.get("privatePackages") or 0) + got["heldBack"]
     if problems:
         incomplete(f"Some package information was not read: {_listed(problems)}.", "Medium")
@@ -500,7 +504,25 @@ def _check_libraries(content: dict, add, steps: list) -> str:
             incomplete(f"The problems found could not be compared with CISA's known-exploited list: {got['exploitedList']}. "
                        "A finding with no 'attackers are already using' mark may still be one.", "Medium")
     return (f"{got['sent']} package version(s) looked up in OSV.dev on {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}; "
-            f"{len(got['findings'])} with known issues{listed}" + (f"; {private} private package(s) not sent" if private else ""))
+            f"{len(got['findings'])} with known issues{listed}"
+            + (f"; patch available for {patches['available']}, no full patch yet for {patches['partial'] + patches['none']}" if got["findings"] else "")
+            + (f"; {patches['remove']} to remove as malicious" if patches["remove"] else "")
+            + (f"; {private} private package(s) not sent" if private else ""))
+
+
+def _patch_text(f: dict) -> str:
+    """Patch-available advice for one library: the single version that fixes every listed flaw."""
+    p = f["patch"]
+    if p["status"] == "remove":
+        return "NO PATCH: remove this package; a malicious package is not fixed by updating."
+    if p["status"] == "none":
+        return "NO PATCH YET: no fixed version is listed. Limit or replace the package, and check again later."
+    size = ("a small update within the same major version, usually safe" if p["kind"] == "update"
+            else "a major upgrade, which may change how the library behaves: test before release")
+    if p["status"] == "partial":
+        return (f"PARTIAL PATCH: updating to {p['upgradeTo']} ({size}) fixes the others, but {_listed(p['unfixed'], 3)} "
+                "has no fix yet.")
+    return f"PATCH AVAILABLE: update to {p['upgradeTo']} or later ({size}). That one version fixes every flaw listed here."
 
 
 # ---- checking a running site ------------------------------------------------------------------------------------------------
@@ -740,7 +762,7 @@ FIXES = {
     "WEB-NEXT-001": ["Check the signed-in user and their permission inside the route or action, or confirm that middleware covers it.",
                      "For webhooks, verify the sender's signature."],
     "WEB-NEXT-002": ["Remove the setting, or narrow it to exactly what is needed (for images, list the hosts you trust)."],
-    "WEB-LIB-001": ["Update to a version that includes the fix, then test the application.",
+    "WEB-LIB-001": ["Follow the PATCH AVAILABLE line: update to that one version, then test the application. A major upgrade needs more testing.",
                     "If there is no fixed version, read the advisory, decide whether your use is affected, and consider replacing the package.",
                     "For a malicious package: remove it, find out how it arrived, and change any secrets it could reach."],
     "WEB-LIB-002": ["Fix the reason given and scan again. Until then, check the libraries with another tool."],

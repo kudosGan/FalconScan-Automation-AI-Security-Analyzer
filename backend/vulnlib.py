@@ -255,8 +255,52 @@ def _fixed_in(record: dict, ecosystem: str, name: str) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def _vkey(version: str) -> tuple:
+    """A sort key that orders most version styles (1.2.10 > 1.2.9, 2.0.0-rc1 < 2.0.0, v1.4 = 1.4). Best effort across ecosystems."""
+    parts = [p for p in re.split(r"[.\-+_~]", str(version).strip().lstrip("vV")) if p]
+    n = 0
+    while n < len(parts) and parts[n].isdigit():
+        n += 1
+    release = [int(p) for p in parts[:n]]
+    while release and release[-1] == 0:
+        release.pop()                                     # 1.2 == 1.2.0
+    key = [(2, x, "") for x in release]
+    rest = [(2, int(p), "") if p.isdigit() else (0, 0, p.lower()) for p in parts[n:]]
+    # A pre-release (rc, beta, alpha) sorts below the plain release; the end marker puts "1.2" above "1.2-rc1" but below "1.2.1".
+    return tuple(key) + (tuple(rest) and ((0, 0, ""),) + tuple(rest) or ((1, 0, ""),))
+
+
+def _major(version: str) -> tuple:
+    """The part that changes on a breaking release: the first number, or the first two for 0.x versions."""
+    nums = [int(x) for x in re.findall(r"\d+", str(version).lstrip("vV"))[:2]] or [0]
+    return tuple(nums[:2]) if nums[0] == 0 else (nums[0],)
+
+
+def patch_advice(version: str, issues: list[dict], malicious: bool) -> dict:
+    """The one version that fixes every listed flaw, like a "patch available" view.
+    status: available (all flaws fixed in one version), partial (some flaws have no fix yet), none (no fix listed), remove (malicious).
+    kind: update (same major version, usually safe) or major (a bigger upgrade that may change behaviour)."""
+    if malicious:
+        return {"status": "remove", "upgradeTo": None, "kind": None, "unfixed": []}
+    now = _vkey(version)
+    targets, unfixed = [], []
+    for issue in issues:
+        later = sorted((f for f in issue.get("fixed") or [] if _vkey(f) > now), key=_vkey)
+        if later:
+            targets.append(later[0])                       # the nearest fixed release on or after this version's branch
+        else:
+            unfixed.append(issue["id"])
+    if not targets:
+        return {"status": "none", "upgradeTo": None, "kind": None, "unfixed": unfixed}
+    best = max(targets, key=_vkey)
+    # Go lists some fixes as a development build (v0.58.1-0.20261009181718-2f1f834330b2): the next release, v0.58.1, holds it.
+    best = re.sub(r"-0\.\d{14}-[0-9a-f]{12}$", "", best)
+    return {"status": "partial" if unfixed else "available", "upgradeTo": best,
+            "kind": "update" if _major(best) == _major(version) else "major", "unfixed": unfixed}
+
+
 def lookup(packages: list) -> dict:
-    """packages: [[system, name, version]] -> {"sent", "heldBack", "findings": [{system, name, version, severity, unrated, issues, malicious}]}.
+    """packages: [[system, name, version]] -> {"sent", "heldBack", "findings": [{system, name, version, severity, unrated, issues, malicious, patch}]}.
     Raises LookupError_ when the check cannot be completed."""
     if not allowed_by_server():
         raise LookupError_("the library check is turned off on this server (FALCON_LIBRARY_LOOKUP=off)")
@@ -302,8 +346,10 @@ def lookup(packages: list) -> dict:
                    "exploited": [c for c in _cves(records.get(i, {}), i) if c in exploited]} for i in ids]
         issues.sort(key=lambda x: not x["exploited"])            # the ones being used by attackers are shown first
         used = sorted({c for x in issues for c in x["exploited"]})
+        malicious = any(i.startswith("MAL-") for i in ids)
         findings.append({"system": ecosystem, "name": name, "version": version,
                          "severity": "High" if used else min(known, key=("High", "Medium", "Low").index) if known else "Medium", "exploited": used,
-                         "unrated": len(rated) - len(known), "issues": issues, "malicious": any(i.startswith("MAL-") for i in ids)})
+                         "unrated": len(rated) - len(known), "issues": issues, "malicious": malicious,
+                         "patch": patch_advice(version, issues, malicious)})
     unmatched = len({i for _, ids in hits for i in ids if i not in records and not CVE.match(i) and not i.startswith("MAL-")})
     return {"sent": len(send), "heldBack": len(valid) - len(send), "findings": findings, "exploitedList": exploited_list, "unmatched": unmatched}

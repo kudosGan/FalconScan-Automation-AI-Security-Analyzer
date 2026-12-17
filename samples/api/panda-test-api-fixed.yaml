@@ -1,0 +1,69 @@
+# Panda Test API - FIXED example. Made up for testing Falcon Scan; every address and value is fake.
+# The same shop as the risky example, with each OWASP API Security Top 10 (2023) problem fixed in the description.
+openapi: 3.1.0
+info: {title: Panda Test Shop API (fixed), version: "1.0"}
+servers:
+  - url: https://api.panda-test.example.invalid
+security:
+  - oauth: [shop.read]
+x-rate-limit: {perUserPerMinute: 60, answer: 429}
+components:
+  securitySchemes:
+    oauth:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: "https://login.panda-test.example.invalid/authorize"
+          tokenUrl: "https://login.panda-test.example.invalid/token"
+          scopes: {shop.read: read, shop.write: change own data, shop.admin: administration}
+  schemas:
+    User:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        email: {type: string, format: email}
+    UserUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        displayName: {type: string, maxLength: 80}
+        role: {type: string, readOnly: true}
+    Error:
+      type: object
+      properties:
+        title: {type: string, maxLength: 200}
+        status: {type: integer}
+paths:
+  /users/{userId}:
+    parameters:
+      - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      security: [{oauth: [shop.read]}]
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/User"}}}}
+        "500": {description: error, content: {application/problem+json: {schema: {$ref: "#/components/schemas/Error"}}}}
+    patch:
+      security: [{oauth: [shop.write]}]
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/UserUpdate"}}}}
+      responses: {"204": {description: saved}}
+  /admin/users/{userId}:
+    delete:
+      security: [{oauth: [shop.admin]}]
+      parameters:
+        - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses: {"204": {description: deleted}}
+  /password-reset:
+    post:
+      security: []
+      requestBody: {content: {application/json: {schema: {type: object, properties: {email: {type: string, format: email}}}}}}
+      responses: {"202": {description: sent}, "429": {description: too many tries}}
+  /products:
+    get:
+      parameters:
+        - {name: pageSize, in: query, schema: {type: integer, maximum: 100}}
+      responses: {"200": {description: ok}}
+  /orders:
+    post:
+      security: [{oauth: [shop.write]}]
+      requestBody: {content: {application/json: {schema: {type: object, properties: {productId: {type: string, format: uuid}}}}}}
+      responses: {"201": {description: created}}

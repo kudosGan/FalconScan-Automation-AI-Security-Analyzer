@@ -48,9 +48,12 @@ def ids(findings):
 
 def test_open_actions_plain_http_and_keys_in_the_address_are_found():
     findings, _ = scan({"docs/openapi.yaml": OPEN})
-    assert ids(findings) == [("WEB-APIDOC-001", "Low"), ("WEB-APIDOC-001", "Medium"), ("WEB-APIDOC-003", "Medium"), ("WEB-APIDOC-004", "Medium")]
+    assert ids(findings) == [("WEB-APIDOC-001", "Low"), ("WEB-APIDOC-001", "Medium"), ("WEB-APIDOC-003", "Medium"), ("WEB-APIDOC-004", "Medium"),
+                             ("WEB-APIDOC-011", "Low"), ("WEB-APIDOC-014", "Low")]      # /login has no rate limit; localhost is listed
     text = " ".join(f["detail"] for f in findings)
-    assert "POST /orders" in text and "GET /products" in text and "/login" not in text and "localhost" not in text and "GET /orders" not in text
+    plain = next(f["detail"] for f in findings if f["ruleId"] == "WEB-APIDOC-004")
+    opened = " ".join(f["detail"] for f in findings if f["ruleId"] == "WEB-APIDOC-001")
+    assert "POST /orders" in opened and "GET /products" in opened and "/login" not in opened and "localhost" not in plain and "GET /orders" not in opened
     assert all(f["fix"] and f["alternative"] for f in findings)
 
 
@@ -99,3 +102,69 @@ def test_an_example_secret_in_a_description_is_hidden_and_the_file_still_read():
     findings, content = scan({"openapi.yaml": spec})
     assert "made-up-secret-5521" not in json.dumps(content)
     assert "WEB-APIDOC-001" in {f["ruleId"] for f in findings} and "WEB-COV-001" not in {f["ruleId"] for f in findings}
+
+
+# ---- OWASP API Security Top 10 (2023) -----------------------------------------------------------------------------------
+import pathlib
+
+import rules
+
+SAMPLES = pathlib.Path(__file__).resolve().parents[2] / "samples" / "api"
+
+
+def test_every_owasp_api_risk_has_a_rule_and_the_risky_sample_shows_each_one():
+    assert len(rules.OWASP_API) == 10 and all(r in rules.BY_ID for ids in rules.OWASP_API.values() for r in ids)
+    findings, _ = scan({"openapi.yaml": (SAMPLES / "panda-test-api-risky.yaml").read_text()})
+    found = {f["ruleId"] for f in findings}
+    covered = [risk for risk, ids in rules.OWASP_API.items() if found & set(ids)]
+    assert len(covered) == 10, set(rules.OWASP_API) - set(covered)
+    assert all(f.get("owaspApi") for f in findings if f["ruleId"].startswith("WEB-APIDOC-"))
+
+
+def test_the_fixed_sample_is_clean():
+    findings, _ = scan({"openapi.yaml": (SAMPLES / "panda-test-api-fixed.yaml").read_text()})
+    assert findings == []
+
+
+def _one(spec: dict) -> set:
+    findings, _ = scan({"openapi.json": json.dumps({"openapi": "3.0.3", "servers": [{"url": "https://api.example.invalid"}], **spec})})
+    return {f["ruleId"] for f in findings}
+
+
+BEARER = {"components": {"securitySchemes": {"b": {"type": "http", "scheme": "bearer"}}}, "security": [{"b": []}]}
+
+
+def test_scopes_answer_the_object_and_admin_checks():
+    paths = {"/admin/items/{id}": {"delete": {"responses": {}}}}
+    assert {"WEB-APIDOC-005", "WEB-APIDOC-010"} <= _one({**BEARER, "paths": paths})
+    oauth = {"components": {"securitySchemes": {"o": {"type": "oauth2", "flows": {"clientCredentials": {"tokenUrl": "https://x.invalid/t", "scopes": {"admin": "a"}}}}}},
+             "security": [{"o": ["admin"]}]}
+    assert not {"WEB-APIDOC-005", "WEB-APIDOC-010"} & _one({**oauth, "paths": paths})
+
+
+def test_swagger2_body_parameters_and_definitions_are_read():
+    spec = {"swagger": "2.0", "schemes": ["https"], "securityDefinitions": {"k": {"type": "apiKey", "in": "header", "name": "X-Key"}},
+            "security": [{"k": []}], "definitions": {"U": {"properties": {"isAdmin": {"type": "boolean"}}}},
+            "paths": {"/me": {"put": {"parameters": [{"in": "body", "name": "b", "schema": {"$ref": "#/definitions/U"}}], "responses": {}}}}}
+    findings, _ = scan({"swagger.json": json.dumps(spec)})
+    assert "WEB-APIDOC-007" in {f["ruleId"] for f in findings}
+
+
+def test_a_ref_loop_does_not_hang():
+    spec = {**BEARER, "components": {**BEARER["components"], "schemas": {"A": {"properties": {"next": {"$ref": "#/components/schemas/A"}}}}},
+            "paths": {"/a": {"get": {"responses": {"200": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/A"}}}}}}}}}
+    assert _one(spec) == set()
+
+
+def test_a_documented_rate_limit_answers_the_business_flow_check():
+    flow = {"post": {"security": [], "responses": {"202": {}}}}
+    assert "WEB-APIDOC-011" in _one({**BEARER, "paths": {"/signup": flow}})
+    assert "WEB-APIDOC-011" not in _one({**BEARER, "paths": {"/signup": {"post": {"security": [], "responses": {"202": {}, "429": {}}}}}})
+    assert "WEB-APIDOC-011" not in _one({**BEARER, "x-rate-limit": {"perMinute": 10}, "paths": {"/signup": flow}})
+
+
+@pytest.mark.parametrize("url,flagged", [("https://staging.shop.example.invalid", True), ("https://test-api.shop.example.invalid", True),
+                                         ("https://api.panda-test.example.invalid", False), ("https://api.contest.example.invalid", False)])
+def test_test_servers_are_named_by_a_whole_part_of_the_host(url, flagged):
+    findings, _ = scan({"openapi.json": json.dumps({"openapi": "3.0.3", "servers": [{"url": url}], **BEARER, "paths": {"/a": {"get": {"responses": {}}}}})})
+    assert ("WEB-APIDOC-014" in {f["ruleId"] for f in findings}) == flagged

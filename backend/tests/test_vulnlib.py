@@ -206,3 +206,42 @@ def test_command_line_option(osv, tmp_path, capsys):
     assert falconscan.main(["--web-code", str(tmp_path), "--check-libraries"]) == 1
     assert "WEB-LIB-001" in capsys.readouterr().out
     assert falconscan.main(["--check-libraries", str(tmp_path)]) == 2
+
+
+# ---- Patch-available advice: the one version that fixes every listed flaw -----------------------------------------------
+def _issue(i, *fixed):
+    return {"id": i, "fixed": list(fixed)}
+
+
+@pytest.mark.parametrize("version,issues,expected", [
+    ("1.0.0", [_issue("A", "1.0.1"), _issue("B", "1.2.0")], ("available", "1.2.0", "update")),             # highest of the fixes
+    ("1.8.0", [_issue("A", "1.9.5", "2.3.1")], ("available", "1.9.5", "update")),                          # nearest fix on its own branch
+    ("2.1.0", [_issue("A", "1.9.5", "2.3.1")], ("available", "2.3.1", "update")),
+    ("1.4.2", [_issue("A", "2.0.0")], ("available", "2.0.0", "major")),                                    # major upgrade flagged
+    ("0.3.1", [_issue("A", "0.4.0")], ("available", "0.4.0", "major")),                                    # 0.x: minor is breaking
+    ("1.2.9", [_issue("A", "1.2.10")], ("available", "1.2.10", "update")),                                 # 10 > 9, not text order
+    ("v1.4.0", [_issue("A", "v1.4.1")], ("available", "v1.4.1", "update")),                                # Go style
+    ("2.0.0-rc1", [_issue("A", "2.0.0")], ("available", "2.0.0", "update")),                               # release after its rc
+    ("0.0.0-20200622213623-75b288015ac9", [_issue("A", "0.58.1-0.20261009181718-2f1f834330b2")],
+     ("available", "0.58.1", "major")),                                                                    # Go development build
+    ("1.0.0", [_issue("A", "1.1.0"), _issue("B")], ("partial", "1.1.0", "update")),
+    ("1.0.0", [_issue("A"), _issue("B")], ("none", None, None)),
+    ("3.0.0", [_issue("A", "2.5.0")], ("none", None, None)),                                               # only older fixes
+])
+def test_patch_advice(version, issues, expected):
+    p = vulnlib.patch_advice(version, issues, False)
+    assert (p["status"], p["upgradeTo"], p["kind"]) == expected
+
+
+def test_a_malicious_package_gets_no_patch_advice():
+    assert vulnlib.patch_advice("1.0.0", [_issue("MAL-1", "1.0.1")], True)["status"] == "remove"
+
+
+def test_patch_advice_in_the_finding_and_summary(osv):
+    found, result = lib_findings(project({"package-lock.json": LOCK_V3}, libraryLookup=True))
+    assert "PATCH AVAILABLE: update to 1.0.1 or later (a small update within the same major version" in found[0]["detail"]
+    summary = result["metadata"]["Library vulnerabilities"]
+    assert "patch available for 1, no full patch yet for 0" in summary
+    osv.records["GHSA-aaaa-bbbb-cccc"]["affected"][0]["ranges"][0]["events"] = [{"introduced": "0"}]
+    found, result = lib_findings(project({"package-lock.json": LOCK_V3}, libraryLookup=True))
+    assert "NO PATCH YET" in found[0]["detail"] and "no full patch yet for 1" in result["metadata"]["Library vulnerabilities"]
