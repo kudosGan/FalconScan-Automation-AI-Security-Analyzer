@@ -57,7 +57,7 @@ computer, put the database file back and start with `FALCON_DB_KEY` set to the s
 ## Without internet access
 
 Scanning uploaded files works without the internet. These parts need it, and stay off or fail visibly without it: the library check
-(OSV.dev, with CISA's known-exploited list), website checks of outside sites, Power Platform import, GitHub sign-in, and Jira or Azure DevOps tickets. Installing needs
+(OSV.dev, deps.dev and FIRST EPSS, with CISA's known-exploited list), website checks of outside sites, Power Platform import, GitHub sign-in, and Jira or Azure DevOps tickets. Installing needs
 package downloads, so prepare the packages or the container image on a connected computer.
 
 ## Sign-in with Active Directory or LDAP

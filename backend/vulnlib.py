@@ -9,6 +9,10 @@ Two separate steps:
     the start of their names in FALCON_LIBRARY_PRIVATE_PREFIXES (for example "@mycompany/,MyCompany.").
     When problems are found, it also downloads CISA's public list of vulnerabilities that attackers are known to be using, and
     compares it here. Nothing about the project is sent to get that list. FALCON_KEV_LOOKUP=off turns only this part off.
+  * health(): in the same scan, sends the same package names and versions to Google's deps.dev (api.deps.dev) for licences,
+    release dates, deprecation and the OpenSSF Scorecard of each project, and the CVE numbers found to FIRST's EPSS service
+    (api.first.org) for the chance of exploitation in the next 30 days. FALCON_HEALTH_LOOKUP=off and FALCON_EPSS_LOOKUP=off
+    turn these parts off. Together they cover the OWASP Top 10 Open Source Software Risks (rules.OWASP_OSS).
 
 Packages that come from somewhere other than the public registries are left out. That cannot be recognised in every case, so
 use the prefix list for private package names. A clean result means OSV.dev lists nothing for the versions that were sent.
@@ -24,6 +28,23 @@ from urllib.parse import quote, urlsplit
 import pkgfiles
 
 API = "https://api.osv.dev/v1"
+DEPS_DEV = "https://api.deps.dev/v3alpha"
+EPSS = "https://api.first.org/data/v1/epss"
+SYSTEMS = {"npm": "NPM", "PyPI": "PYPI", "Maven": "MAVEN", "Go": "GO", "crates.io": "CARGO", "NuGet": "NUGET", "RubyGems": "RUBYGEMS"}
+COPYLEFT = re.compile(r"(?i)^(A?GPL|SSPL|EUPL|OSL|CPAL|RPL|Sleepycat|CC-BY-(NC|ND|SA))")
+UNKNOWN_LICENCE = {"", "non-standard", "noassertion", "unknown", "unlicensed", "none"}
+PRERELEASE = re.compile(r"(?i)(^0\.0\.|[-.](alpha|beta|rc|pre|preview|dev|snapshot|canary|nightly)\b)")
+# Very widely used names, to notice a dependency that differs by one letter (a typo, or a look-alike planted by an attacker).
+POPULAR = {
+    "npm": {"react", "react-dom", "lodash", "express", "axios", "chalk", "commander", "debug", "moment", "request", "typescript", "webpack",
+            "vue", "next", "jquery", "uuid", "dotenv", "cors", "body-parser", "jsonwebtoken", "mongoose", "bcrypt", "yargs", "eslint",
+            "prettier", "jest", "mocha", "underscore", "async", "rxjs", "classnames", "minimist", "semver", "glob", "colors", "socket.io",
+            "nodemailer", "passport", "redux", "graphql", "dayjs", "zod", "vite", "esbuild", "tslib", "ws", "qs", "mime", "node-fetch"},
+    "PyPI": {"requests", "numpy", "pandas", "django", "flask", "urllib3", "boto3", "botocore", "setuptools", "six", "pyyaml", "cryptography",
+             "certifi", "idna", "charset-normalizer", "jinja2", "click", "pytest", "matplotlib", "scipy", "pillow", "sqlalchemy",
+             "fastapi", "pydantic", "beautifulsoup4", "selenium", "tensorflow", "torch", "scikit-learn", "openai", "colorama", "python-dateutil",
+             "attrs", "packaging", "pip", "wheel", "psycopg2", "redis", "celery", "httpx", "aiohttp", "paramiko"},
+}
 # CISA's own copy of the list on GitHub. The one on www.cisa.gov refuses requests from programs like this one.
 EXPLOITED_LIST = "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json"
 EXPLOITED_KEEP_SECONDS = 6 * 3600
@@ -138,6 +159,7 @@ class Collector:
         self.held: set[tuple[str, str, str]] = set()    # private packages: listed in the parts list, never looked up
         self.private_scopes: set[str] = set()
         self.problems: list[str] = []
+        self.install_scripts: set[str] = set()         # npm packages that run their own scripts when installed (OWASP OSS-2)
 
     def add(self, ecosystem: str, name: str, version: str, public: bool = True) -> None:
         name, version = str(name).strip(), str(version).strip()
@@ -160,6 +182,10 @@ class Collector:
         try:
             for name, version, public in reader(text):
                 self.add(ecosystem, name, version, public)
+            if base in ("package-lock.json", "npm-shrinkwrap.json"):
+                for where, info in (json.loads(text).get("packages") or {}).items():
+                    if isinstance(info, dict) and info.get("hasInstallScript") and "node_modules/" in where:
+                        self.install_scripts.add(f"{info.get('name') or where.rsplit('node_modules/', 1)[1]} {info.get('version', '')}".strip())
         except (ValueError, AttributeError, TypeError, RecursionError):
             self.problems.append(f"{path} could not be read")
 
@@ -176,7 +202,8 @@ class Collector:
         if len(found) > MAX_PACKAGES:
             problems.append(f"{len(found) - MAX_PACKAGES} packages are over the limit of {MAX_PACKAGES}")
         held = sorted(self.held | (self.found - set(found)))
-        return {"packages": [list(p) for p in found[:MAX_PACKAGES]], "privateList": [list(p) for p in held[:MAX_PACKAGES]], "privatePackages": len(private), "packageProblems": problems}
+        return {"packages": [list(p) for p in found[:MAX_PACKAGES]], "privateList": [list(p) for p in held[:MAX_PACKAGES]], "privatePackages": len(private),
+                "packageProblems": problems, **({"installScripts": sorted(self.install_scripts)[:200]} if self.install_scripts else {})}
 
 
 # ---- the lookup -------------------------------------------------------------------------------------------------------------
@@ -299,6 +326,122 @@ def patch_advice(version: str, issues: list[dict], malicious: bool) -> dict:
             "kind": "update" if _major(best) == _major(version) else "major", "unfixed": unfixed}
 
 
+def _close(a: str, b: str) -> bool:
+    """One letter added, removed, changed or two swapped: a likely typo or look-alike."""
+    if a == b or abs(len(a) - len(b)) > 1 or min(len(a), len(b)) < 4:
+        return False
+    if len(a) == len(b):
+        diff = [i for i in range(len(a)) if a[i] != b[i]]
+        return len(diff) == 1 or (len(diff) == 2 and diff[1] == diff[0] + 1 and a[diff[0]] == b[diff[1]] and a[diff[1]] == b[diff[0]])
+    short, long_ = (a, b) if len(a) < len(b) else (b, a)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
+def _years(stamp: str) -> float | None:
+    try:
+        then = time.mktime(time.strptime(str(stamp)[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None
+    return (time.time() - then) / (365.25 * 86400)
+
+
+def health(packages: list, cves: list[str]) -> dict:
+    """Facts about each package from deps.dev, and EPSS scores for the CVE numbers.
+    -> {"packages": {(system, name, version): {...}}, "epss": {cve: score}, "problems": [text]}. Never raises."""
+    out, problems = {}, []
+    wanted = [(e, n, v) for e, n, v in packages if e in SYSTEMS]
+    if wanted and os.environ.get("FALCON_HEALTH_LOOKUP", "").strip().lower() != "off":
+        try:
+            projects: dict[str, list] = {}
+            for i in range(0, len(wanted), 1000):
+                part = wanted[i:i + 1000]
+                answer = _call(f"{DEPS_DEV}/versionbatch",
+                               {"requests": [{"versionKey": {"system": SYSTEMS[e], "name": n,
+                                                             "version": "v" + v if e == "Go" and not v.startswith("v") else v}} for e, n, v in part]})
+                for package, reply in zip(part, answer.get("responses") or []):
+                    version = (reply or {}).get("version") if isinstance(reply, dict) else None
+                    if not isinstance(version, dict):
+                        out[package] = {"found": False}
+                        continue
+                    repo = next((str(_r.get("projectKey", {}).get("id", "")) for _r in version.get("relatedProjects") or []
+                                 if isinstance(_r, dict) and _r.get("relationType") == "SOURCE_REPO"), "")
+                    out[package] = {"found": True, "deprecated": bool(version.get("isDeprecated")),
+                                    "reason": _clean(version.get("deprecatedReason", ""), 120), "latest": bool(version.get("isDefault")),
+                                    "age": _years(version.get("publishedAt", "")), "licences": [str(x) for x in version.get("licenses") or []][:4],
+                                    "project": repo}
+                    if repo:
+                        projects.setdefault(repo, []).append(package)
+            repos = list(projects)[:1000]
+            for i in range(0, len(repos), 500):
+                answer = _call(f"{DEPS_DEV}/projectbatch", {"requests": [{"projectKey": {"id": r}} for r in repos[i:i + 500]]})
+                for reply in answer.get("responses") or []:
+                    project = (reply or {}).get("project") or {}
+                    card = project.get("scorecard") or {}
+                    rid = str((project.get("projectKey") or {}).get("id", ""))
+                    maintained = next((c.get("score") for c in card.get("checks") or [] if c.get("name") == "Maintained"), None)
+                    for package in projects.get(rid, []):
+                        out[package].update({"score": card.get("overallScore"), "maintained": maintained})
+        except LookupError_ as e:
+            problems.append(f"deps.dev: {e}")
+    epss = {}
+    if cves and os.environ.get("FALCON_EPSS_LOOKUP", "").strip().lower() != "off":
+        try:
+            for i in range(0, len(cves), 100):
+                answer = _call(f"{EPSS}?cve={','.join(cves[i:i + 100])}")
+                for row in answer.get("data") or []:
+                    if isinstance(row, dict) and CVE.match(str(row.get("cve"))):
+                        try:
+                            epss[str(row["cve"])] = float(row.get("epss"))
+                        except (TypeError, ValueError):
+                            pass
+        except LookupError_ as e:
+            problems.append(f"EPSS: {e}")
+    return {"packages": out, "epss": epss, "problems": problems}
+
+
+def judge(packages: list, facts: dict) -> dict:
+    """Group the packages by OWASP open source risk: rule -> (severity, [text])."""
+    found: dict[str, dict[str, list]] = {}
+
+    def note(rule: str, severity: str, text: str) -> None:
+        found.setdefault(rule, {}).setdefault(severity, []).append(text)
+
+    for e, n, v in packages:
+        label = f"{n} {v}"
+        info = facts.get((e, n, v))
+        for popular in POPULAR.get(e, ()):
+            if _close(n.lower(), popular):
+                note("WEB-LIB-007", "Medium", f"{label} (looks like {popular})")
+                break
+        if not info:
+            continue
+        if not info.get("found"):
+            note("WEB-LIB-007", "Medium", f"{label} (not in the public registry)")
+            continue
+        age, score, maintained = info.get("age"), info.get("score"), info.get("maintained")
+        if info.get("deprecated"):
+            note("WEB-LIB-003", "Medium", f"{label} (deprecated{': ' + info['reason'] if info.get('reason') else ''})")
+        elif maintained == 0 and age is not None and age > 2:
+            note("WEB-LIB-003", "Low", f"{label} (no project activity in 90 days, release {age:.0f} years old)")
+        if not info.get("latest") and age is not None and age > 2:
+            note("WEB-LIB-004", "Low", f"{label} ({age:.0f} years old)")
+        licences = info.get("licences") or []
+        strong = [x for x in licences if COPYLEFT.match(x) and not x.upper().startswith("LGPL")]
+        if strong:
+            note("WEB-LIB-005", "Medium", f"{label} ({_listed(strong)})")
+        elif not licences or all(x.strip().lower() in UNKNOWN_LICENCE for x in licences):
+            note("WEB-LIB-005", "Low", f"{label} (no recognised licence)")
+        if isinstance(score, (int, float)) and score < 3:
+            note("WEB-LIB-006", "Low", f"{label} (OpenSSF Scorecard {score:.1f} of 10)")
+        elif PRERELEASE.search(v):
+            note("WEB-LIB-006", "Low", f"{label} (pre-release version)")
+    return found
+
+
+def _listed(items: list, n: int = 3) -> str:
+    return ", ".join(items[:n]) + (f" and {len(items) - n} more" if len(items) > n else "")
+
+
 def lookup(packages: list) -> dict:
     """packages: [[system, name, version]] -> {"sent", "heldBack", "findings": [{system, name, version, severity, unrated, issues, malicious, patch}]}.
     Raises LookupError_ when the check cannot be completed."""
@@ -352,4 +495,12 @@ def lookup(packages: list) -> dict:
                          "unrated": len(rated) - len(known), "issues": issues, "malicious": malicious,
                          "patch": patch_advice(version, issues, malicious)})
     unmatched = len({i for _, ids in hits for i in ids if i not in records and not CVE.match(i) and not i.startswith("MAL-")})
-    return {"sent": len(send), "heldBack": len(valid) - len(send), "findings": findings, "exploitedList": exploited_list, "unmatched": unmatched}
+    cves = sorted({c for (_, _, _), ids in hits for i in ids for c in _cves(records.get(i, {}), i)})
+    facts = health(send, cves)
+    for f in findings:
+        scores = [facts["epss"][c] for x in f["issues"] for c in _cves(records.get(x["id"], {}), x["id"]) if c in facts["epss"]]
+        f["epss"] = max(scores) if scores else None
+        if f["epss"] is not None and f["epss"] >= 0.5:
+            f["severity"] = "High"
+    return {"sent": len(send), "heldBack": len(valid) - len(send), "findings": findings, "exploitedList": exploited_list, "unmatched": unmatched,
+            "health": judge(send, facts["packages"]), "healthProblems": facts["problems"], "healthChecked": len(facts["packages"])}

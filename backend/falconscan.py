@@ -115,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--when", choices=webscan.PHASES, default="Routine check", help="recorded in the report for --web-url")
     ap.add_argument("--i-am-authorized", action="store_true", help="confirms that you own the sites given or have permission to test them")
     ap.add_argument("--check-libraries", action="store_true",
-                    help="with --web-code: look package names and versions up in OSV.dev (they are sent to that outside service; code is not)")
+                    help="with --web-code: look package names and versions up in OSV.dev and deps.dev, and CVE numbers in FIRST EPSS (they are sent to those outside services; code is not)")
     ap.add_argument("--policy", help="gate / scan policy JSON file")
     ap.add_argument("--fail-on", choices=["High", "Medium", "Low", "none"], help="overrides failOn in the policy")
     ap.add_argument("--format", choices=["text", "json", "sarif"], default="text")

@@ -95,12 +95,12 @@ export default function WebScanDialog({ apps, selectedId, canRepeat, onCancel, o
 
           <fieldset className="wiz-group"><legend>Source code (optional)</legend>
             <input type="file" accept=".zip" aria-label="Source code .zip" onChange={(e) => setZip(e.target.files?.[0] ?? null)} />
-            <p className="muted">A .zip of the project folder, including its pipeline files, lock file, any API description (OpenAPI or Swagger) and cloud setup files (Terraform, Bicep, Kubernetes). Libraries and build output are skipped. Typed secrets are removed before anything is saved. The code is never run.</p>
+            <p className="muted">A .zip of the project folder, including its pipeline files, lock file, any API description (OpenAPI or Swagger) and cloud setup files (Terraform, Bicep, Kubernetes, Dockerfile, Docker Compose). Libraries and build output are skipped. Typed secrets are removed before anything is saved. The code is never run.</p>
             {zip && (
               <>
                 <label className="web-confirm"><input type="checkbox" checked={libraries} onChange={(e) => setLibraries(e.target.checked)} />
-                  Check libraries for known vulnerabilities</label>
-                <p className="muted">If ticked, package names, versions and the package system are sent to OSV.dev, an outside vulnerability database. Your code is not sent. If problems are found, the server also downloads CISA's public list of flaws attackers are using, to mark them. The choice is saved with the code, so later scans and repeats send them again. Do not tick it if your package names are confidential.</p>
+                  Check libraries (vulnerabilities, maintenance, licences)</label>
+                <p className="muted">If ticked, package names, versions and the package system are sent to OSV.dev (known vulnerabilities) and to Google's deps.dev (licences, release dates, deprecation and project health), and the CVE numbers found are sent to FIRST (how likely each is to be exploited). Your code is not sent. If problems are found, the server also downloads CISA's public list of flaws attackers are using, to mark them. The choice is saved with the code, so later scans and repeats send them again. Do not tick it if your package names are confidential.</p>
               </>
             )}
           </fieldset>

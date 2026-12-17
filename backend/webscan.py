@@ -460,6 +460,11 @@ def _scan_code(filename: str, content: dict, add) -> tuple[str, str, str, list, 
 
 def _check_libraries(content: dict, add, steps: list) -> str:
     """Looks the project's packages up only when the person chose it for this application. Returns the line for the scan details."""
+    scripts = [str(x) for x in content.get("installScripts") or []]
+    if scripts:
+        add("Low", "WEB-DEP-005", "Packages run their own scripts when installed",
+            f"{len(scripts)} npm package(s) run install scripts: {_listed(scripts, 6)}. A taken-over package can use that step to run code on the "
+            "build machine.", "flow", ["libraries", "install-scripts"])
     if content.get("libraryLookup") is not True:
         return "Not checked (no online lookup)"
     packages = content.get("packages") if isinstance(content.get("packages"), list) else []
@@ -494,9 +499,25 @@ def _check_libraries(content: dict, add, steps: list) -> str:
         note += f" {f['unrated']} of these have no severity rating here." if f["unrated"] else ""
         first = (f"FIX FIRST: attackers are already using {_listed(f['exploited'], 4)} (CISA Known Exploited Vulnerabilities list). "
                  if f["exploited"] else "")
+        if f.get("epss") is not None:
+            note += f" EPSS: {f['epss'] * 100:.0f}% chance of exploitation in the next 30 days (FIRST)."
         add(f["severity"], "WEB-LIB-001", "Library flaw that attackers are already using" if first else "Library with a known vulnerability",
             f"{first}{f['name']} {f['version']} ({f['system']}): {'; '.join(shown)}{more}.{note} {_patch_text(f)}", "libraries",
             ["libraries", f["system"], f["name"], f["version"]])
+    titles = {"WEB-LIB-003": ("Library deprecated or no longer maintained", "Replace these, or plan who will fix them, because no fixes may come"),
+              "WEB-LIB-004": ("Old library version", "Newer versions exist; old versions miss fixes that were never given a CVE"),
+              "WEB-LIB-005": ("Library licence to review", "Check that each licence allows your use; strong copyleft can require you to publish your code"),
+              "WEB-LIB-006": ("Immature or low-quality library", "Weak security practices or an unfinished version make hidden flaws more likely"),
+              "WEB-LIB-007": ("Possible name confusion", "Check the name: a typo or a look-alike can install an attacker's package, and a private "
+                                                          "name that is free in the public registry can be taken (dependency confusion)")}
+    for rule, by_severity in sorted((got.get("health") or {}).items()):
+        for severity in ("High", "Medium", "Low"):
+            names = by_severity.get(severity) or []
+            if names:
+                add(severity, rule, titles[rule][0], f"{len(names)} package(s): {_listed(names, 8)}. {titles[rule][1]}.", "libraries",
+                    ["libraries", rule, severity.lower()])
+    for why in got.get("healthProblems") or []:
+        incomplete(f"Licences, maintenance and exploit likelihood were not fully checked ({why}). Known vulnerabilities were still checked.", "Medium")
     private = (content.get("privatePackages") or 0) + got["heldBack"]
     if problems:
         incomplete(f"Some package information was not read: {_listed(problems)}.", "Medium")
@@ -776,6 +797,14 @@ FIXES = {
                     "If there is no fixed version, read the advisory, decide whether your use is affected, and consider replacing the package.",
                     "For a malicious package: remove it, find out how it arrived, and change any secrets it could reach."],
     "WEB-LIB-002": ["Fix the reason given and scan again. Until then, check the libraries with another tool."],
+    "WEB-LIB-003": ["Move to the replacement the owner names, or to a maintained alternative.", "If you must keep it, record who will patch it."],
+    "WEB-LIB-004": ["Update to a supported version and test. Plan regular updates, for example with an automated update service."],
+    "WEB-LIB-005": ["Check each licence with your legal or open source office. Replace packages whose licence does not fit your use.",
+                    "For packages with no recognised licence, find the licence in the source repository before relying on them."],
+    "WEB-LIB-006": ["Prefer well-maintained alternatives, and avoid pre-release versions in production."],
+    "WEB-LIB-007": ["Check the spelling against the package you meant. For private packages, use a scope or prefix your registry owns, "
+                    "and configure the registry so private names never fall back to the public one."],
+    "WEB-DEP-005": ["Install with scripts off (npm ci --ignore-scripts) and allow scripts only for packages that need them."],
     "WEB-CORS-001": ["List the exact websites that may call the server, and never combine a wildcard with credentials."],
     "WEB-HTML-001": ["Host the script yourself, or add integrity and crossorigin attributes for a fixed version."],
     "WEB-COV-001": ["Check the listed parts another way, or reduce their size and scan again. Do not treat them as passed."],
@@ -831,6 +860,12 @@ _ALT = {
     "WEB-NEXT-002": ("Handle it another way", "Meet the need without the setting, such as converting uploaded SVG files to PNG."),
     "WEB-LIB-001": ("Remove the need", "Replace the package with built-in features or a maintained alternative."),
     "WEB-LIB-002": ("Check in the pipeline", "Run your package manager's audit command or a dependency scanner in the build."),
+    "WEB-LIB-003": ("Fork and own it", "If no replacement exists, fork the package and take on its maintenance."),
+    "WEB-LIB-004": ("Automated updates", "Let a bot open update pull requests each week, with tests to catch breakage."),
+    "WEB-LIB-005": ("Licence policy in the pipeline", "Block disallowed licences automatically in the build."),
+    "WEB-LIB-006": ("Approved package list", "Keep a list of reviewed packages that teams may use."),
+    "WEB-LIB-007": ("Private registry proxy", "Install everything through one registry that serves private names first and blocks look-alikes."),
+    "WEB-DEP-005": ("Approved scripts list", "Use a package manager setting that runs install scripts only for listed packages."),
     "WEB-CORS-001": ("Avoid cross-origin calls", "Serve the page and its API from one origin."),
     "WEB-HTML-001": ("Bundle the library", "Install it as a project dependency and ship it with your own files."),
     "WEB-COV-001": ("Scan it separately", "Zip the missed part on its own and scan it."),

@@ -113,6 +113,21 @@ CIS_CLOUD = {
     "Azure RBAC: no custom roles with every action": ["WEB-CLOUD-004"],
 }
 
+# OWASP Top 10 Open Source Software Risks (2023): every risk and the rules that check it for the project's libraries. The online
+# rules (WEB-LIB-*) run only when the library check is chosen. An empty list means it needs other evidence.
+OWASP_OSS = {
+    "OSS-RISK-1 Known Vulnerabilities": ["WEB-LIB-001"],
+    "OSS-RISK-2 Compromise of Legitimate Package": ["WEB-LIB-001", "WEB-DEP-005"],
+    "OSS-RISK-3 Name Confusion Attacks": ["WEB-LIB-007"],
+    "OSS-RISK-4 Unmaintained Software": ["WEB-LIB-003"],
+    "OSS-RISK-5 Outdated Software": ["WEB-LIB-004"],
+    "OSS-RISK-6 Untracked Dependencies": ["WEB-DEP-004"],
+    "OSS-RISK-7 License Risk": ["WEB-LIB-005"],
+    "OSS-RISK-8 Immature Software": ["WEB-LIB-006"],
+    "OSS-RISK-9 Unapproved Change (mutable dependencies)": ["WEB-DEP-001", "WEB-DEP-002", "WEB-DEP-003"],
+    "OSS-RISK-10 Under/over-sized Dependency": [],
+}
+
 _L = {
     "PA-TRG-001": "02", "PA-TRG-002": "09", "PA-TRG-003": "04", "PA-ACT-001": "04", "PA-ACT-002": "03", "PA-ACT-003": "04",
     "PA-ACT-004": "03", "PA-SEC-001": "08", "PA-CFG-001": "08", "PA-CFG-002": "10", "PA-GOV-001": "09", "PA-GOV-002": "02",
@@ -149,6 +164,7 @@ _L = {
     "WEB-K8S-007": "07", "WEB-K8S-008": "05",
     "WEB-CLOUD-008": "04", "WEB-CLOUD-009": "08", "WEB-CLOUD-010": "05", "WEB-CLOUD-011": "07", "WEB-CLOUD-012": "10", "WEB-CLOUD-013": "08",
     "WEB-CLOUD-014": "04", "WEB-CLOUD-015": "05",
+    "WEB-LIB-003": "07", "WEB-LIB-004": "07", "WEB-LIB-005": "07", "WEB-LIB-006": "07", "WEB-LIB-007": "07", "WEB-DEP-005": "07",
     "WEB-API-004": "06", "WEB-BD-001": "04", "WEB-BD-002": "06", "WEB-BD-003": "07", "WEB-BD-004": "07",
     **{f"WEB-SITE-{n:03d}": c for n, c in enumerate(
         ("04", "04", "04", "04", "04", "05", "05", "05", "05", "05", "05", "04", "05", "04", "04", "05", "08", "08", "08"), start=1)},
@@ -493,6 +509,18 @@ RULES: list[dict] = [
        "A version in use is listed in the OSV.dev vulnerability database."),
     _r("WEB-LIB-002", "Libraries were not fully checked", "High", "Supply chain", None, None,
        "The library check was chosen but could not cover everything."),
+    _r("WEB-LIB-003", "Library deprecated or no longer maintained", "Medium", "Supply chain", "CWE-1104", OWASP_A06,
+       "No fixes may come for new flaws."),
+    _r("WEB-LIB-004", "Old library version", "Low", "Supply chain", "CWE-1104", OWASP_A06,
+       "Old versions miss fixes, including ones never given a CVE."),
+    _r("WEB-LIB-005", "Library licence to review", "Medium", "Supply chain", None, OWASP_A06,
+       "A licence may not allow your use, or may require you to publish your code."),
+    _r("WEB-LIB-006", "Immature or low-quality library", "Low", "Supply chain", "CWE-1357", OWASP_A06,
+       "Weak security practices or unfinished versions make hidden flaws more likely."),
+    _r("WEB-LIB-007", "Possible name confusion", "Medium", "Supply chain", "CWE-427", OWASP_A08,
+       "Typos, look-alikes and private names free in the public registry can install an attacker's package."),
+    _r("WEB-DEP-005", "Packages run their own scripts when installed", "Low", "Supply chain", "CWE-829", OWASP_A08,
+       "A taken-over package can run code on the build machine during install."),
     _r("PT-XSS-001", "Input is put into the page without escaping", "High", "Penetration check", "CWE-79", OWASP_A03,
        "A harmless test tag came back unchanged in a web page."),
     _r("PT-SQL-001", "A quote in the input causes a database error", "High", "Penetration check", "CWE-89", OWASP_A03,

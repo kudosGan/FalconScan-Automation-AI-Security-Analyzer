@@ -8,6 +8,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 # Tests of login and roles switch FALCON_AUTH on for themselves. The background scheduler never runs under test.
 os.environ["FALCON_AUTH"] = "off"
 os.environ["FALCON_SCHEDULER"] = "off"
+# The library health lookups (deps.dev, EPSS) are off unless a test turns them on with its own made-up answers.
+os.environ["FALCON_HEALTH_LOOKUP"] = "off"
+os.environ["FALCON_EPSS_LOOKUP"] = "off"
 
 import pytest
 

@@ -486,6 +486,28 @@ When problems are found, the server also downloads CISA's public
 shown as **High**, "Library flaw that attackers are already using": fix it first. No mark does not mean a flaw is safe to leave.
 `FALCON_KEV_LOOKUP=off` turns only this comparison off.
 
+**Library health.** In the same scan, the same package names and versions are sent to Google's **deps.dev** (`api.deps.dev`) for
+licences, release dates, deprecation and the OpenSSF Scorecard of each project, and the CVE numbers found are sent to **FIRST's EPSS**
+service (`api.first.org`). Together with the checks above, every risk of the **OWASP Top 10 Open Source Software Risks (2023)** is
+covered except one:
+
+| Risk | Rule | What is reported |
+|---|---|---|
+| OSS-1 Known vulnerabilities | `WEB-LIB-001` | OSV.dev advisories, CISA's known-exploited mark, and the EPSS chance of exploitation in 30 days (50% or more makes it High) |
+| OSS-2 Compromised package | `WEB-LIB-001`, `WEB-DEP-005` | Malicious-package advisories; npm packages that run install scripts (from the lock file, without going online) |
+| OSS-3 Name confusion | `WEB-LIB-007` | Names one letter away from a very popular package; names not in the public registry (a typo, or a private name someone could register) |
+| OSS-4 Unmaintained | `WEB-LIB-003` | Deprecated or yanked versions (Medium); no project activity in 90 days and a release over 2 years old (Low) |
+| OSS-5 Outdated | `WEB-LIB-004` | Not the latest version, and over 2 years old |
+| OSS-6 Untracked | `WEB-DEP-004` | No lock file; the parts list (SBOM) records what is used |
+| OSS-7 Licence | `WEB-LIB-005` | Strong copyleft such as GPL, AGPL or SSPL (Medium); no recognised licence (Low). Not legal advice |
+| OSS-8 Immature | `WEB-LIB-006` | OpenSSF Scorecard below 3 of 10, or a pre-release version |
+| OSS-9 Unapproved change | `WEB-DEP-001`, `002`, `003` | Packages from outside the registry, versions not fixed, downloads without encryption |
+| OSS-10 Under/over-sized | none | Whether a package is worth its size is a judgement: needs other evidence |
+
+`FALCON_HEALTH_LOOKUP=off` turns the deps.dev part off and `FALCON_EPSS_LOOKUP=off` the EPSS part; known vulnerabilities are still
+checked. If either service cannot be reached, a Medium "not fully checked" note says so. PHP (Packagist) packages are not covered by
+deps.dev. The look-alike check compares against a short built-in list of very popular npm and PyPI names.
+
 **Patch advice.** Each library finding ends with one line that says what to do:
 
 - **PATCH AVAILABLE: update to X or later** names the one version that fixes every flaw listed for that library.
