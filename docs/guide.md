@@ -351,7 +351,22 @@ scanned. Nothing is installed, built or run.
 step, into a variable in the same file. Input passed through functions or other files is not seen. Queries that use parameters, tagged
 templates such as ``sql`...` `` and Entity Framework's interpolated methods are not reported. A `WEB-BD-*` finding means a person should
 look: normal code can look like a backdoor, and a well hidden one will not be found. C# checks and these rules have only been tested
-with made-up code. Python, PHP, Java, Ruby, Go and other program files are listed as **not scanned** (`WEB-COV-001`).
+with made-up code.
+
+**Python** (`.py`: Flask, Django, FastAPI and plain Python) is read with Python's own parser, so a request value is followed through
+assignments, loops and `with` blocks to where it is used, inside each function. `int()`, `secure_filename()`, `basename()` and similar
+calls end the trace. FastAPI and Flask route parameters count as caller input; `Depends(...)` parameters do not. It reports SQL built
+from request data (`WEB-SQL-001`) or from text (`WEB-SQL-002`); commands, `eval`/`exec` and template injection with request data
+(`WEB-BD-002`); shell commands built from text (`WEB-CODE-011`); `pickle`, `marshal` and `yaml.load` without SafeLoader
+(`WEB-CODE-001`); file paths (`WEB-CODE-003`) and redirects (`WEB-CODE-007`) from the request; outside calls to a caller's address
+(`WEB-API-004`); `verify=False` and unverified SSL (`WEB-NET-002`); `jwt.decode` without the signature (`WEB-API-002`); `Markup` or
+`mark_safe` of request data and HTML answers built from it (`WEB-JS-002`); XML parsed without defusedxml (`WEB-CODE-010`); `debug=True`,
+Django `DEBUG`, `ALLOWED_HOSTS = ['*']` and insecure cookie settings (`WEB-CODE-004`); open CORS (`WEB-CORS-001`); CSRF turned off
+(`WEB-CODE-009`); MD5, SHA-1 or SHA-256 used for passwords and weak ciphers (`WEB-CODE-005`); tokens and codes from `random`
+(`WEB-CODE-006`); passwords and tokens written to logs (`WEB-CODE-008`); passwords compared with fixed text (`WEB-BD-001`); and write
+routes with no visible sign-in check (`WEB-API-003`). Python 2 files cannot be read and are reported as not scanned. Values passed
+between files or stored in objects are not followed. `samples/python/risky/app.py` shows each problem and `samples/python/fixed/app.py`
+the same app fixed. PHP, Java, Ruby, Go and other program files are still listed as **not scanned** (`WEB-COV-001`).
 To try these checks, upload `samples/Panda Test .NET.zip` (made-up, deliberately unsafe code).
 
 **Supply chain checks** (`WEB-DEP-*`, `WEB-CI-*`) read `package.json` (and whether a lock file is with it), NuGet project and settings

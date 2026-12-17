@@ -124,9 +124,9 @@ def test_dotnet_settings_are_redacted_and_reported():
 
 
 def test_other_languages_and_net_build_output():
-    result = scan({"api/Program.cs": "var a = 1;", "api/bin/Debug/appsettings.json": "{}", "api/obj/x.cs": "eval", "tools/job.py": "print(1)",
+    result = scan({"api/Program.cs": "var a = 1;", "api/bin/Debug/appsettings.json": "{}", "api/obj/x.cs": "eval", "tools/job.go": "package main",
                    "bin/start.js": "eval(atob(x));"})
-    assert any(f["ruleId"] == "WEB-COV-001" and "job.py" in f["detail"] for f in result["findings"])
+    assert any(f["ruleId"] == "WEB-COV-001" and "job.go" in f["detail"] for f in result["findings"])
     assert "bin/start.js" in result["stored"] and "appsettings" not in result["stored"] and "obj/x.cs" not in result["stored"]
     assert any(f["ruleId"] == "WEB-BD-003" for f in result["findings"])
 

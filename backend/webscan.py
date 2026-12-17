@@ -26,6 +26,7 @@ import apispec
 import cloudconf
 import vulnlib
 import containerconf
+import pycode
 import webfetch
 import secretmask
 from modeldriven import (JS_EVAL, JS_HTML, JS_POSTMESSAGE, JS_STORAGE, _lines, _listed, _secret_values, _strip_comments)
@@ -36,7 +37,7 @@ ENVIRONMENTS = ("Development", "Test", "Production")
 PHASES = ("Before release", "After release", "Routine check")
 HIDDEN = "***redacted***"
 
-TEXT_FILES = re.compile(r"(?i)(\.(js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|less|vue|svelte|cs|cshtml|sql|tf|tfvars|bicep|bicepparam)|(^|/)\.env(\.[\w.\-]+)?|(^|/)(next|vite)\.config\.\w+|(^|/)(package|vercel|netlify)\.json|(^|/)appsettings(\.[\w\-]+)?\.json|(^|/)(web|app)(\.\w+)?\.config|(^|/)netlify\.toml)$")
+TEXT_FILES = re.compile(r"(?i)(\.(js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|less|vue|svelte|cs|cshtml|sql|tf|tfvars|bicep|bicepparam|py)|(^|/)\.env(\.[\w.\-]+)?|(^|/)(next|vite)\.config\.\w+|(^|/)(package|vercel|netlify)\.json|(^|/)appsettings(\.[\w\-]+)?\.json|(^|/)(web|app)(\.\w+)?\.config|(^|/)netlify\.toml)$")
 # Build pipelines and package settings, read for the supply chain checks.
 SUPPLY_FILES = (supplychain.PIPELINE, supplychain.PACKAGE_SETTINGS, supplychain.PROJECT_FILE)
 # A secret typed into a pipeline or package settings file, which is not quoted the way program code is.
@@ -44,9 +45,9 @@ PIPELINE_SECRET = re.compile(r"""(?im)^[ \t]*(?:-[ \t]+)?(?:ENV[ \t]+|ARG[ \t]+|
 NPM_TOKEN = re.compile(r"""(?i)(?:_authToken|_auth|_password|npmAuthToken)\s*[=:]\s*["']?([^\s"'$<{*]{8,300})""")
 NUGET_PASSWORD = re.compile(r"""(?i)key\s*=\s*"(?:ClearTextPassword|Password|apikey)"\s+value\s*=\s*"([^"%$]{4,300})\"""")
 # Program code in other languages is reported as not checked, so that it is never mistaken for code that passed.
-OTHER_CODE = re.compile(r"(?i)\.(py|php|phtml|java|kt|rb|go|rs|vb|fs|aspx|ascx|ashx|asmx|jsp|cfm|pl|swift|c|cpp)$")
+OTHER_CODE = re.compile(r"(?i)\.(php|phtml|java|kt|rb|go|rs|vb|fs|aspx|ascx|ashx|asmx|jsp|cfm|pl|swift|c|cpp)$")
 SKIP_DIRS = {"obj", "node_modules", ".next", ".git", "dist", "build", "out", "coverage", "vendor", ".vercel", ".cache", ".turbo", ".terraform", "__macosx", ".venv", "venv", "site-packages", "__pycache__", ".gradle"}
-TEST_FILE = re.compile(r"(?i)(^|/)(__tests__|__mocks__|tests?|e2e|cypress)/|\.(test|spec|stories)\.\w+$|\.tests?/|(?-i:Tests?)\.cs$")
+TEST_FILE = re.compile(r"(?i)(^|/)(__tests__|__mocks__|tests?|e2e|cypress)/|\.(test|spec|stories)\.\w+$|\.tests?/|(?-i:Tests?)\.cs$|(^|/)(test_[^/]+|[^/]+_test|conftest)\.py$")
 BUILD_DIR = re.compile(r"(?i)^(dist|build)[-_]")          # such as dist-site or build_prod
 # Words joined by dashes, such as autocomplete="current-password" or a class name, are labels rather than credentials.
 LABEL = re.compile(r"^[a-z]+(-[a-z]+)+$")
@@ -347,7 +348,7 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None =
         return
     if low.endswith((".html", ".htm", ".vue", ".svelte")):
         code = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
-    elif base.startswith(".env") or base.endswith(".toml"):
+    elif base.startswith(".env") or base.endswith((".toml", ".py")):
         code = "\n".join("" if ln.lstrip().startswith("#") else ln for ln in text.split("\n"))
     else:
         code = _strip_comments(text)
@@ -369,6 +370,9 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None =
         return
     if low.endswith(codesec.CSHARP):
         codesec.check(path, code, text, add, sid, jp)
+        return
+    if low.endswith(".py"):
+        pycode.check(label, path, text, add, sid, jp)                      # Python syntax tree, with data followed inside each function
         return
     if low.endswith(".config") or (low.endswith(".json") and base.startswith("appsettings")):
         trusted = [m.start() for m in codesec.NET_TRUST_CERT.finditer(text)]
@@ -832,12 +836,38 @@ FIXES.update(codesec.FIXES)
 FIXES.update(supplychain.FIXES)
 FIXES.update(apispec.FIXES)
 FIXES.update(containerconf.FIXES)
+FIXES.update({
+    "WEB-CODE-001": ["Never load pickle, marshal or full YAML from data you did not create. Use JSON, or yaml.safe_load."],
+    "WEB-CODE-003": ["Take only a file name (secure_filename or basename), join it to a fixed folder, and check the result stays inside it.",
+                     "In Flask use send_from_directory."],
+    "WEB-CODE-004": ["Turn debug off in production (DEBUG = False, app.run without debug), list the real host names, and set secure cookies."],
+    "WEB-CODE-005": ["Store passwords with a password hash: bcrypt, scrypt, Argon2 or PBKDF2 (for example werkzeug's generate_password_hash).",
+                     "Use AES-GCM or ChaCha20-Poly1305 instead of DES, RC4 or ECB mode."],
+    "WEB-CODE-006": ["Use the secrets module (secrets.token_urlsafe, secrets.choice) for tokens, codes and passwords."],
+    "WEB-CODE-007": ["Redirect only to your own paths, or check the address against a list of allowed hosts first."],
+    "WEB-CODE-008": ["Remove the secret from the log message, or log only that it was present."],
+    "WEB-CODE-009": ["Keep CSRF protection on. For a webhook, check the sender's signature instead of turning CSRF off for the whole view."],
+    "WEB-CODE-010": ["Parse XML with defusedxml, or turn off external entities and network access in the parser."],
+    "WEB-CODE-011": ["Pass the command as a list without shell=True, and check each value against what is allowed."],
+})
 FIXES.update(cloudconf.FIXES)
 scanner.FIXES.update(FIXES)
 scanner.EXAMPLES.update(apispec.EXAMPLES)
 scanner.EXAMPLES.update(containerconf.EXAMPLES)
 scanner.EXAMPLES.update(cloudconf.EXAMPLES)
 scanner.ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in {**apispec.ALTERNATIVES, **cloudconf.ALTERNATIVES, **containerconf.ALTERNATIVES}.items()})
+scanner.ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in {
+    "WEB-CODE-001": ("Signed data only", "If objects must be stored, sign them and check the signature before loading."),
+    "WEB-CODE-003": ("Object storage IDs", "Store files under generated IDs and look the ID up, so callers never name a path."),
+    "WEB-CODE-004": ("Settings per environment", "Load settings from the environment so production can never start in debug mode."),
+    "WEB-CODE-005": ("Managed identity service", "Let an identity provider store and check passwords."),
+    "WEB-CODE-006": ("Framework tokens", "Use the framework's own token and session features."),
+    "WEB-CODE-007": ("Named destinations", "Accept a name for the destination and map it to a fixed address."),
+    "WEB-CODE-008": ("Log filter", "Add a logging filter that masks known secret fields everywhere."),
+    "WEB-CODE-009": ("SameSite cookies", "Use SameSite=Lax or Strict session cookies as an extra layer."),
+    "WEB-CODE-010": ("Use JSON", "Accept JSON instead of XML where you can."),
+    "WEB-CODE-011": ("Library instead of a command", "Use a Python library for the task instead of calling a program."),
+}.items()})
 scanner.EXAMPLES.update(codesec.EXAMPLES)
 scanner.EXAMPLES.update(supplychain.EXAMPLES)
 scanner.EXAMPLES.update({
