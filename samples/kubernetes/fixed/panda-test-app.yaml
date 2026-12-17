@@ -1,0 +1,49 @@
+# Panda Test Kubernetes - FIXED example. Made up for testing Falcon Scan; every value is fake.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: panda-test
+  labels: {pod-security.kubernetes.io/enforce: restricted}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: panda-test-web, namespace: panda-test}
+spec:
+  rules: [{host: shop.panda-test.example.invalid}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: panda-test-web, namespace: panda-test}
+spec:
+  template:
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: web
+          image: panda-test/web:2.4.1@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {limits: {memory: 256Mi, cpu: 500m}}
+          env:
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: panda-test-db, key: password}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: panda-test-db, namespace: panda-test}
+spec:
+  type: ClusterIP
+  ports: [{port: 5432}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: panda-test}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: panda-test-config-reader, namespace: panda-test}
+rules:
+  - {apiGroups: [""], resources: [configmaps], verbs: [get]}

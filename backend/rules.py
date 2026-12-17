@@ -65,6 +65,21 @@ CIS_DOCKER = {
     "4.11 Ensure only verified packages are installed": ["WEB-CTR-006", "WEB-CI-004"],
 }
 
+# OWASP Kubernetes Top 10 (2022): every risk and the rules that check it in Kubernetes files. An empty list means a file cannot
+# show it; other evidence is needed.
+OWASP_K8S = {
+    "K01:2022 Insecure Workload Configurations": ["WEB-CLOUD-005", "WEB-K8S-008"],
+    "K02:2022 Supply Chain Vulnerabilities": ["WEB-CLOUD-006"],
+    "K03:2022 Overly Permissive RBAC Configurations": ["WEB-CLOUD-004", "WEB-K8S-001"],
+    "K04:2022 Lack of Centralized Policy Enforcement": ["WEB-K8S-002"],
+    "K05:2022 Inadequate Logging and Monitoring": [],
+    "K06:2022 Broken Authentication Mechanisms": ["WEB-K8S-003"],
+    "K07:2022 Missing Network Segmentation Controls": ["WEB-K8S-004", "WEB-CLOUD-001"],
+    "K08:2022 Secrets Management Failures": ["WEB-K8S-005", "WEB-SEC-001"],
+    "K09:2022 Misconfigured Cluster Components": ["WEB-K8S-006"],
+    "K10:2022 Outdated and Vulnerable Kubernetes Components": ["WEB-K8S-007"],
+}
+
 _L = {
     "PA-TRG-001": "02", "PA-TRG-002": "09", "PA-TRG-003": "04", "PA-ACT-001": "04", "PA-ACT-002": "03", "PA-ACT-003": "04",
     "PA-ACT-004": "03", "PA-SEC-001": "08", "PA-CFG-001": "08", "PA-CFG-002": "10", "PA-GOV-001": "09", "PA-GOV-002": "02",
@@ -97,6 +112,8 @@ _L = {
     "WEB-APIDOC-015": "04",
     "WEB-CTR-001": "05", "WEB-CTR-002": "10", "WEB-CTR-003": "07", "WEB-CTR-004": "07", "WEB-CTR-005": "08", "WEB-CTR-006": "07",
     "WEB-CTR-007": "05", "WEB-CTR-008": "02", "WEB-CTR-009": "05",
+    "WEB-K8S-001": "02", "WEB-K8S-002": "05", "WEB-K8S-003": "04", "WEB-K8S-004": "05", "WEB-K8S-005": "08", "WEB-K8S-006": "05",
+    "WEB-K8S-007": "07", "WEB-K8S-008": "05",
     "WEB-API-004": "06", "WEB-BD-001": "04", "WEB-BD-002": "06", "WEB-BD-003": "07", "WEB-BD-004": "07",
     **{f"WEB-SITE-{n:03d}": c for n, c in enumerate(
         ("04", "04", "04", "04", "04", "05", "05", "05", "05", "05", "05", "04", "05", "04", "04", "05", "08", "08", "08"), start=1)},
@@ -365,6 +382,22 @@ RULES: list[dict] = [
        "The Docker socket or system folders let a container take over the host."),
     _r("WEB-CTR-009", "Container limits and hardening not set", "Low", "Cloud setup", "CWE-770", OWASP_A05,
        "No memory or CPU limit, writable file system or no no-new-privileges."),
+    _r("WEB-K8S-001", "Risky Kubernetes permissions", "Medium", "Cloud setup", "CWE-269", OWASP_A01,
+       "Reading secrets, running commands in pods, escalate, bind or impersonate, or rights for anonymous users."),
+    _r("WEB-K8S-002", "Namespace without Pod Security enforcement", "Low", "Cloud setup", "CWE-1188", OWASP_A05,
+       "Unsafe pods are not refused in the namespace."),
+    _r("WEB-K8S-003", "Service account token mounted without need", "Low", "Cloud setup", "CWE-522", OWASP_A07,
+       "A break-in to the pod gives a token for the cluster."),
+    _r("WEB-K8S-004", "No network policy", "Low", "Cloud setup", "CWE-923", OWASP_A05,
+       "Every pod can reach every other pod."),
+    _r("WEB-K8S-005", "Secret values stored in the code", "Medium", "Cloud setup", "CWE-312", OWASP_A02,
+       "Kubernetes Secret values in a file are only base64 encoded."),
+    _r("WEB-K8S-006", "Cluster component open to misuse", "High", "Cloud setup", "CWE-306", OWASP_A05,
+       "Anonymous access, AlwaysAllow or open ports on the API server, kubelet or etcd."),
+    _r("WEB-K8S-007", "Removed or old Kubernetes API version", "Medium", "Cloud setup", "CWE-1104", OWASP_A06,
+       "The files were written for a Kubernetes release that no longer gets security fixes."),
+    _r("WEB-K8S-008", "Workload hardening not set", "Low", "Cloud setup", "CWE-1188", OWASP_A05,
+       "No limits, writable file system, may run as root, capabilities kept or no seccomp profile."),
     _r("WEB-CLOUD-001", "Network open to the whole internet", "High", "Cloud setup", "CWE-284", OWASP_A05,
        "Anyone on the internet can try to connect."),
     _r("WEB-CLOUD-002", "Storage or database open to the public", "High", "Cloud setup", "CWE-732", OWASP_A01,

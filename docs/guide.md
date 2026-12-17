@@ -394,6 +394,23 @@ CloudFormation, JSON Kubernetes files and live cloud accounts are not checked. H
 so they are reported once as "not scanned" with the count; run `helm template` and scan the result. These checks have been tried on public
 practice projects with deliberately weak settings, not on real company files.
 
+**Kubernetes files** are also checked against every risk of the **OWASP Kubernetes Top 10 (2022)**:
+
+| Risk | Rule | What the files show |
+|---|---|---|
+| K01 Insecure workload configuration | `WEB-CLOUD-005`, `WEB-K8S-008` | Privileged, host namespaces, root; no limits, writable file system, capabilities kept, no seccomp profile |
+| K02 Supply chain | `WEB-CLOUD-006` | Images with no fixed version (and the optional library check) |
+| K03 Overly permissive RBAC | `WEB-CLOUD-004`, `WEB-K8S-001` | Wildcards, cluster-admin; reading secrets, exec into pods, escalate, bind, impersonate, minting tokens; rights for anonymous or every signed-in user |
+| K04 Central policy enforcement | `WEB-K8S-002` | Namespaces with no `pod-security.kubernetes.io/enforce` label, or set to privileged |
+| K05 Logging and monitoring | none | The cluster's audit policy is not in application files: needs other evidence |
+| K06 Broken authentication | `WEB-K8S-003` | Pods on the default service account that still receive its token |
+| K07 Network segmentation | `WEB-K8S-004`, `WEB-CLOUD-001` | Workloads with no NetworkPolicy in any file of the project; database ports on a LoadBalancer or NodePort with no allowed addresses |
+| K08 Secrets management | `WEB-K8S-005`, `WEB-SEC-001` | Secret objects with their values in the file; typed passwords in `env` |
+| K09 Misconfigured cluster components | `WEB-K8S-006` | Anonymous access, AlwaysAllow, insecure or read-only ports, etcd without client certificates |
+| K10 Outdated components | `WEB-K8S-007` | API versions removed from current Kubernetes, and PodSecurityPolicy |
+
+`samples/kubernetes/risky` shows every checkable risk and `samples/kubernetes/fixed` the same setup with each one fixed.
+
 **Container files** (`WEB-CTR-*`, with `WEB-CLOUD-001`, `005`, `006` and `WEB-SEC-001`). A `Dockerfile` (also `Dockerfile.prod`,
 `*.dockerfile` and `Containerfile`) is checked against every item of **CIS Docker Benchmark section 4, "Container Images and Build File"**:
 

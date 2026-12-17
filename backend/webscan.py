@@ -436,6 +436,7 @@ def _scan_code(filename: str, content: dict, add) -> tuple[str, str, str, list, 
         add("Medium", "WEB-COV-001", "Part of the application was not scanned",
             f"{len(templates)} Helm template file(s) were not checked: {_listed(templates, 4)}. Helm fills these in before use, so their settings cannot be judged here. "
             "Run 'helm template' and scan the result.", "flow", ["templates"])
+    cloudconf.project_checks(files, add)                 # network policies across every Kubernetes file
     unread = [u for u in content.get("unread") or [] if isinstance(u, dict)]
     if unread:
         add("Medium", "WEB-COV-001", "Part of the application was not scanned",

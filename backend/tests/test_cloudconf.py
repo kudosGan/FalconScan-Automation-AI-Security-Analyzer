@@ -59,16 +59,25 @@ SAFE_POD = """apiVersion: v1
 kind: Pod
 metadata: {name: panda}
 spec:
+  automountServiceAccountToken: false
   containers:
     - name: web
       image: registry.example.invalid:5000/panda/web:1.4.2
-      securityContext: {runAsNonRoot: true, allowPrivilegeEscalation: false}
+      securityContext: {runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
+                        capabilities: {drop: [ALL]}, seccompProfile: {type: RuntimeDefault}}
+      resources: {limits: {memory: 128Mi, cpu: 250m}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
 """
 
 
 def test_kubernetes():
     findings, _ = scan({"k8s/app.yaml": POD})
-    assert ids(findings) == [("WEB-CLOUD-004", "High"), ("WEB-CLOUD-005", "High"), ("WEB-CLOUD-005", "Medium"), ("WEB-CLOUD-006", "Low")]
+    assert ids(findings) == [("WEB-CLOUD-004", "High"), ("WEB-CLOUD-005", "High"), ("WEB-CLOUD-005", "Medium"), ("WEB-CLOUD-006", "Low"),
+                             ("WEB-K8S-003", "Low"), ("WEB-K8S-004", "Low"), ("WEB-K8S-008", "Low")]   # token, no network policy, hardening
     assert scan({"k8s/app.yaml": SAFE_POD})[0] == []
 
 
@@ -89,7 +98,9 @@ def test_a_template_that_cannot_be_read_is_never_a_pass():
 def test_secrets_are_hidden_before_saving_and_reported(name, text, secret):
     findings, content = scan({name: text})
     assert secret not in json.dumps(content) and secret not in json.dumps(findings)
-    assert ids(findings) == [("WEB-SEC-001", "High")]
+    assert ("WEB-SEC-001", "High") in ids(findings)
+    # a Secret object is also reported for being in the code; a bare Pod also gets the Kubernetes hardening notes
+    assert {r for r, _ in ids(findings)} - {"WEB-SEC-001", "WEB-K8S-005", "WEB-K8S-003", "WEB-K8S-004", "WEB-K8S-008"} == set()
 
 
 def test_references_and_names_are_not_treated_as_secrets():
@@ -106,3 +117,10 @@ def test_the_line_of_a_hidden_secret_is_right_in_a_later_document():
 def test_a_state_file_is_reported_and_never_stored():
     findings, content = scan({"infra/terraform.tfstate": '{"password": "made-up-pass-5521"}', "infra/.terraform/x.tf": "acl = \"public-read\"\n"})
     assert ids(findings) == [("WEB-CLOUD-007", "High")] and "made-up-pass-5521" not in json.dumps(content)
+
+
+def test_a_secret_value_followed_by_a_comment_is_still_hidden():
+    text = ("apiVersion: v1\nkind: Pod\nmetadata: {name: a}\nspec:\n  containers:\n    - name: a\n      image: a:1\n      env:\n"
+            "        - name: DB_PASSWORD\n          value: made-up-pass-6631   # note\n")
+    findings, content = scan({"d.yaml": text})
+    assert "made-up-pass-6631" not in json.dumps(content) and ("WEB-SEC-001", "High") in ids(findings)

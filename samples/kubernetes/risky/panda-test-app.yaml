@@ -1,0 +1,59 @@
+# Panda Test Kubernetes - RISKY example. Made up for testing Falcon Scan; every value is fake.
+# It shows the OWASP Kubernetes Top 10 (2022) risks that manifest files can reveal.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: panda-test                                   # K04: no Pod Security enforcement label
+---
+apiVersion: extensions/v1beta1                       # K10: removed API version
+kind: Ingress
+metadata: {name: panda-test-web, namespace: panda-test}
+spec:
+  rules: [{host: shop.panda-test.example.invalid}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: panda-test-web, namespace: panda-test}
+spec:
+  template:
+    spec:                                            # K06: default service account token mounted
+      hostNetwork: true                              # K01: host network
+      containers:
+        - name: web
+          image: panda-test/web:latest               # K02: no fixed version
+          securityContext: {privileged: true}        # K01: privileged
+          env:
+            - name: DB_PASSWORD
+              value: PandaTestFakeK8sPass42          # K08: typed secret
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: panda-test-db, namespace: panda-test}
+type: Opaque
+stringData: {password: PandaTestFakeSecretValue91}   # K08: secret value in the code
+---
+apiVersion: v1
+kind: Service
+metadata: {name: panda-test-db, namespace: panda-test}
+spec:
+  type: LoadBalancer                                 # K07: database offered outside the cluster
+  ports: [{port: 5432}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: panda-test-reader}
+rules:
+  - {apiGroups: [""], resources: [secrets], verbs: [get, list]}        # K03: can read every secret
+  - {apiGroups: [""], resources: [pods/exec], verbs: [create]}         # K03: can run commands in pods
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: panda-test-anyone}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: panda-test-reader}
+subjects: [{kind: Group, name: system:unauthenticated}]               # K03: rights for anyone
+---
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+authentication: {anonymous: {enabled: true}}         # K09: anonymous kubelet access
+authorization: {mode: AlwaysAllow}
+readOnlyPort: 10255

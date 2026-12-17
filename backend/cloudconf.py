@@ -18,7 +18,7 @@ SECRET_WORD = r"(?:password|passwd|secret|api_?key|access_?key|private_?key|toke
 # A quoted value given to a secret-looking name. References such as var.password are not quoted, so they are left alone.
 INFRA_SECRET = re.compile(rf"""(?im)\b(?P<name>[\w\-]*{SECRET_WORD}[\w\-]*)["']?\s*[:=]\s*(?P<q>["'])(?P<v>(?:(?!(?P=q))[^\n$]){{6,300}})(?P=q)""")
 NOT_A_SECRET = re.compile(r"(?i)(name|_?id|arn|path|url|uri|version|ttl|type|length|expiry|enabled|policy)$")
-ENV_SECRET = re.compile(rf"""(?im)^\s*-?\s*name:\s*["']?[\w.\-]*{SECRET_WORD}[\w.\-]*["']?\s*\r?\n\s*value:\s*["']?([^"'\s#$][^"'\r\n#]{{3,300}}?)["']?\s*$""")
+ENV_SECRET = re.compile(rf"""(?im)^\s*-?\s*name:\s*["']?[\w.\-]*{SECRET_WORD}[\w.\-]*["']?\s*\r?\n\s*value:\s*["']?([^"'\s#$][^"'\r\n#]{{3,300}}?)["']?\s*(?:#.*)?$""")
 RISKY_PORTS = (22, 23, 445, 1433, 1521, 2375, 3306, 3389, 5432, 5984, 6379, 9200, 11211, 27017)
 ANYWHERE = re.compile(r"""["'](?:0\.0\.0\.0/0|::/0)["']|\b(?:source_address_prefix|sourceAddressPrefix)(?:es)?\s*[:=]\s*\[?\s*["'](?:\*|Internet|Any)["']""")
 EVERYONE_OWNS = "8e3af657-a8ff-443c-a75c-2fe8c4bcb635"          # the built-in Azure "Owner" role
@@ -238,6 +238,56 @@ def is_template(path: str, text: str) -> bool:
     return is_manifest(path, text) and "{{" in text and _read_manifest(text) is None
 
 
+WORKLOADS = {"Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "ReplicationController", "Job", "CronJob"}
+# API versions that Kubernetes has removed (or deprecated for removal): a file that still uses them was written for an old cluster.
+OLD_APIS = {"extensions/v1beta1", "apps/v1beta1", "apps/v1beta2", "policy/v1beta1", "batch/v1beta1", "batch/v2alpha1",
+            "networking.k8s.io/v1beta1", "rbac.authorization.k8s.io/v1beta1", "rbac.authorization.k8s.io/v1alpha1",
+            "admissionregistration.k8s.io/v1beta1", "apiextensions.k8s.io/v1beta1", "storage.k8s.io/v1beta1", "autoscaling/v2beta1",
+            "autoscaling/v2beta2", "flowcontrol.apiserver.k8s.io/v1beta1", "flowcontrol.apiserver.k8s.io/v1beta2",
+            "flowcontrol.apiserver.k8s.io/v1beta3", "discovery.k8s.io/v1beta1", "certificates.k8s.io/v1beta1",
+            "coordination.k8s.io/v1beta1", "scheduling.k8s.io/v1beta1", "node.k8s.io/v1beta1", "events.k8s.io/v1beta1"}
+ANONYMOUS = {"system:anonymous", "system:unauthenticated"}
+# Settings of the API server, kubelet and etcd that open the cluster (in a component's command line or a KubeletConfiguration).
+COMPONENT_FLAGS = (
+    (re.compile(r"--anonymous-auth(=true)?(\s|$)"), "lets anonymous callers in (--anonymous-auth=true)"),
+    (re.compile(r"--authorization-mode=[\w,]*AlwaysAllow"), "allows every request (--authorization-mode=AlwaysAllow)"),
+    (re.compile(r"--insecure-port=[1-9]"), "opens the unencrypted, unauthenticated port (--insecure-port)"),
+    (re.compile(r"--read-only-port=[1-9]"), "opens the kubelet read-only port (--read-only-port)"),
+    (re.compile(r"--client-cert-auth=false"), "lets etcd clients in without a certificate (--client-cert-auth=false)"),
+    (re.compile(r"--enable-admission-plugins=[\w,]*AlwaysAdmit"), "admits every pod (AlwaysAdmit)"),
+)
+
+
+def _pod_spec(doc: dict) -> dict:
+    kind, spec = str(doc.get("kind", "")), _dict(doc.get("spec"))
+    if kind == "Pod":
+        return spec
+    if kind == "CronJob":
+        return _dict(_dict(_dict(_dict(spec.get("jobTemplate")).get("spec")).get("template")).get("spec"))
+    return _dict(_dict(spec.get("template")).get("spec"))
+
+
+def _risky_rights(doc: dict) -> list[str]:
+    """Rights in a Role or ClusterRole that are as good as administrator rights (OWASP K03)."""
+    found = []
+    for rule in map(_dict, _list(doc.get("rules"))):
+        verbs = {str(v).lower() for v in _list(rule.get("verbs"))}
+        resources = {str(r).lower() for r in _list(rule.get("resources"))}
+        if ("*" in verbs and "*" in resources):
+            continue                                     # reported as permission to do everything
+        if resources & {"secrets", "*"} and verbs & {"get", "list", "watch", "*"}:
+            found.append("read secrets")
+        if resources & {"pods/exec", "pods/attach", "*"} and verbs & {"create", "get", "*"}:
+            found.append("run commands inside pods")
+        if verbs & {"escalate", "bind", "impersonate"}:
+            found.append(_listed(sorted(verbs & {"escalate", "bind", "impersonate"})) + " other rights")
+        if resources & {"pods", "deployments", "daemonsets", "statefulsets", "jobs", "cronjobs"} and verbs & {"create", "*"} and "*" not in resources:
+            found.append("create workloads, which run with any service account in the namespace")
+        if resources & {"nodes/proxy"} or (resources & {"serviceaccounts/token"} and verbs & {"create", "*"}):
+            found.append("reach nodes or mint service account tokens")
+    return sorted(set(found))
+
+
 def _check_manifest(label: str, text: str, add, sid: str, jp: list) -> None:
     documents = _read_manifest(text)
     if documents is None:
@@ -247,9 +297,68 @@ def _check_manifest(label: str, text: str, add, sid: str, jp: list) -> None:
             f"{label} looks like a Kubernetes file but could not be read (templates such as Helm's are not filled in), so it was not checked.", sid, [*jp, "k8s"])
         return
     high, medium, rights, images = set(), set(), set(), set()
+    rbac_high, rbac, no_policy, token, stored, cluster, old_api, loose, exposed = set(), set(), set(), set(), set(), set(), set(), set(), set()
     for doc in map(_dict, documents):
         kind = str(doc.get("kind", ""))
-        name = f"{kind} '{str(_dict(doc.get('metadata')).get('name', '?'))[:50]}'"
+        meta = _dict(doc.get("metadata"))
+        name = f"{kind} '{str(meta['name'])[:50]}'" if meta.get("name") else kind
+        version = str(doc.get("apiVersion", ""))
+        if version in OLD_APIS or kind == "PodSecurityPolicy":
+            old_api.add(f"{name} ({version})")
+        if kind in ("Role", "ClusterRole"):
+            for right in _risky_rights(doc):
+                rbac.add(f"{name} can {right}")
+        if kind in ("RoleBinding", "ClusterRoleBinding"):
+            subjects = {str(_dict(x).get("name", "")) for x in _list(doc.get("subjects"))}
+            if subjects & ANONYMOUS:
+                rbac_high.add(f"{name} gives rights to anyone who is not signed in")
+            elif "system:authenticated" in subjects:
+                rbac.add(f"{name} gives rights to every signed-in user of the cluster")
+        if kind == "Namespace":
+            labels = _dict(meta.get("labels"))
+            if str(labels.get("pod-security.kubernetes.io/enforce", "")).lower() in ("", "privileged"):
+                no_policy.add(name)
+        if kind == "Secret" and (doc.get("data") or doc.get("stringData")):      # a map, or the placeholder left after hiding
+            stored.add(name)
+        if kind == "KubeletConfiguration":
+            auth = _dict(doc.get("authentication"))
+            if _dict(auth.get("anonymous")).get("enabled") is True:
+                cluster.add(f"{name} lets anonymous callers in")
+            if str(_dict(doc.get("authorization")).get("mode", "")) == "AlwaysAllow":
+                cluster.add(f"{name} allows every request")
+            if isinstance(doc.get("readOnlyPort"), int) and doc["readOnlyPort"] > 0:
+                cluster.add(f"{name} opens the read-only port")
+        if kind == "Service" and str(_dict(doc.get("spec")).get("type", "")) in ("LoadBalancer", "NodePort"):
+            spec = _dict(doc.get("spec"))
+            ports = {p.get("port") for p in map(_dict, _list(spec.get("ports")))} | {p.get("targetPort") for p in map(_dict, _list(spec.get("ports")))}
+            if ports & set(RISKY_PORTS) and not _list(spec.get("loadBalancerSourceRanges")):
+                exposed.add(f"{name} ({spec['type']}) offers port {_listed([str(p) for p in sorted(p for p in ports if p in RISKY_PORTS)])} outside the cluster")
+        if kind in WORKLOADS:
+            pod = _pod_spec(doc)
+            account = str(pod.get("serviceAccountName") or pod.get("serviceAccount") or "default")
+            if pod.get("automountServiceAccountToken") is not False and account == "default":
+                token.add(name)
+            pod_ctx = _dict(pod.get("securityContext"))
+            for container in map(_dict, _list(pod.get("containers")) + _list(pod.get("initContainers"))):
+                ctx = {**pod_ctx, **_dict(container.get("securityContext"))}
+                missing = []
+                limits = _dict(_dict(container.get("resources")).get("limits"))
+                if not (limits.get("memory") and limits.get("cpu")):
+                    missing.append("memory and CPU limits")
+                if ctx.get("readOnlyRootFilesystem") is not True:
+                    missing.append("read-only file system")
+                if ctx.get("runAsNonRoot") is not True and not (isinstance(ctx.get("runAsUser"), int) and ctx["runAsUser"] > 0):
+                    missing.append("runAsNonRoot")
+                if "ALL" not in {str(c).upper() for c in _list(_dict(ctx.get("capabilities")).get("drop"))}:
+                    missing.append("drop ALL capabilities")
+                if str(_dict(ctx.get("seccompProfile")).get("type", "")) not in ("RuntimeDefault", "Localhost"):
+                    missing.append("seccomp profile")
+                if missing:
+                    loose.add(f"{name} container '{str(container.get('name', '?'))[:30]}' ({_listed(missing)})")
+                command = " ".join(str(x) for x in _list(container.get("command")) + _list(container.get("args")))
+                for flag, why in COMPONENT_FLAGS:
+                    if flag.search(command):
+                        cluster.add(f"{name} {why}")
         if kind in ("Role", "ClusterRole"):
             for rule in map(_dict, _list(doc.get("rules"))):
                 if "*" in _list(rule.get("verbs")) and "*" in _list(rule.get("resources")):
@@ -287,6 +396,52 @@ def _check_manifest(label: str, text: str, add, sid: str, jp: list) -> None:
     if images:
         add("Low", "WEB-CLOUD-006", "Container image has no fixed version",
             f"{label} uses {_listed(sorted(images), 6)}. What runs can change without anyone deciding it.", sid, [*jp, "image"])
+    if rbac_high:
+        add("High", "WEB-K8S-001", "Risky Kubernetes permissions", f"{label}: {_listed(sorted(rbac_high), 6)}.", sid, [*jp, "rbac-anonymous"])
+    if rbac:
+        add("Medium", "WEB-K8S-001", "Risky Kubernetes permissions",
+            f"{label}: {_listed(sorted(rbac), 6)}. Each of these is close to administrator rights.", sid, [*jp, "rbac-risky"])
+    if no_policy:
+        add("Low", "WEB-K8S-002", "Namespace without Pod Security enforcement",
+            f"{label}: {_listed(sorted(no_policy), 6)} set no pod-security.kubernetes.io/enforce label (or set privileged), so unsafe pods are "
+            "not refused there.", sid, [*jp, "pod-security"])
+    if token:
+        add("Low", "WEB-K8S-003", "Service account token mounted without need",
+            f"{label}: {_listed(sorted(token), 6)} use the default service account and receive its token. Anyone who breaks into the pod can "
+            "use that token against the cluster.", sid, [*jp, "token"])
+    if stored:
+        add("Medium", "WEB-K8S-005", "Secret values stored in the code",
+            f"{label}: {_listed(sorted(stored), 6)} hold their values in the file (base64 is not encryption). The values were hidden before saving.",
+            sid, [*jp, "secret-object"])
+    if cluster:
+        add("High", "WEB-K8S-006", "Cluster component open to misuse", f"{label}: {_listed(sorted(cluster), 6)}.", sid, [*jp, "component"])
+    if old_api:
+        add("Medium", "WEB-K8S-007", "Removed or old Kubernetes API version",
+            f"{label}: {_listed(sorted(old_api), 6)}. These versions are removed from current Kubernetes, which suggests an old, unpatched cluster.",
+            sid, [*jp, "old-api"])
+    if loose:
+        add("Low", "WEB-K8S-008", "Workload hardening not set", f"{label}: {_listed(sorted(loose), 6)}.", sid, [*jp, "hardening"])
+    if exposed:
+        add("Medium", "WEB-CLOUD-001", "Network open to the whole internet",
+            f"{label}: {_listed(sorted(exposed), 6)}, with no list of allowed addresses.", sid, [*jp, "service"])
+
+
+def project_checks(files: list, add) -> None:
+    """Checks that need every Kubernetes file of the project at once (OWASP K07: network segmentation)."""
+    workloads, policies = [], 0
+    for f in files:
+        path, text = str(f.get("path", "")), f.get("text") or ""
+        if not is_manifest(path, text):
+            continue
+        for doc in map(_dict, _read_manifest(text) or []):
+            if doc.get("kind") in WORKLOADS:
+                workloads.append(f"{doc['kind']} '{str(_dict(doc.get('metadata')).get('name', '?'))[:40]}'")
+            elif doc.get("kind") in ("NetworkPolicy", "CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy", "AuthorizationPolicy"):
+                policies += 1
+    if workloads and not policies:
+        add("Low", "WEB-K8S-004", "No network policy",
+            f"The Kubernetes files run {_listed(workloads, 4)} but hold no NetworkPolicy, so every pod can reach every other pod. "
+            "If policies live elsewhere (another repository or the platform team), keep that as evidence.", "flow", ["network-policy"])
 
 
 def check(label: str, path: str, text: str, add, sid: str, jp: list) -> None:
@@ -294,6 +449,32 @@ def check(label: str, path: str, text: str, add, sid: str, jp: list) -> None:
         _check_infra(label, text, add, sid, jp)
     else:
         _check_manifest(label, text, add, sid, jp)
+
+
+K8S_FIXES = {
+    "WEB-K8S-001": ["Give each role only the resources and verbs it needs. Remove secrets, pods/exec, escalate, bind and impersonate unless required.",
+                    "Never bind roles to system:anonymous, system:unauthenticated or system:authenticated."],
+    "WEB-K8S-002": ["Label each namespace pod-security.kubernetes.io/enforce: restricted (or baseline where restricted is not possible)."],
+    "WEB-K8S-003": ["Set automountServiceAccountToken: false on pods that do not call the Kubernetes API.",
+                    "Give pods that do call it their own service account with a narrow role."],
+    "WEB-K8S-004": ["Add a default-deny NetworkPolicy to each namespace, then allow only the traffic each workload needs."],
+    "WEB-K8S-005": ["Keep secret values out of the code: use an external secrets operator, sealed secrets, or the platform's key vault.",
+                    "Change any value that was committed."],
+    "WEB-K8S-006": ["Turn off anonymous access, use Node,RBAC authorization, and close the insecure and read-only ports."],
+    "WEB-K8S-007": ["Move the files to the current API versions (for example apps/v1, networking.k8s.io/v1, policy/v1) and upgrade the cluster."],
+    "WEB-K8S-008": ["For each container set resources.limits, readOnlyRootFilesystem: true, runAsNonRoot: true, "
+                    "capabilities: {drop: [ALL]} and seccompProfile: {type: RuntimeDefault}."],
+}
+K8S_ALTERNATIVES = {
+    "WEB-K8S-001": ("Review with a tool", "Run an RBAC review regularly and approve each powerful right."),
+    "WEB-K8S-002": ("Policy engine", "Enforce the same rules with an admission policy engine for every namespace."),
+    "WEB-K8S-003": ("Workload identity", "Use the cloud's workload identity instead of long-lived tokens."),
+    "WEB-K8S-004": ("Service mesh", "Use a mesh with mutual TLS and allow-lists between services."),
+    "WEB-K8S-005": ("Key vault CSI driver", "Mount secrets from the cloud key vault at run time."),
+    "WEB-K8S-006": ("Managed control plane", "Use the cloud's managed Kubernetes, which sets these safely."),
+    "WEB-K8S-007": ("Supported versions only", "Plan upgrades so the cluster stays on a supported Kubernetes release."),
+    "WEB-K8S-008": ("Restricted profile", "Enforce the Pod Security 'restricted' profile so pods without these settings are refused."),
+}
 
 
 def state_file(label: str, add, sid: str, jp: list) -> None:
@@ -323,3 +504,5 @@ ALTERNATIVES = {
     "WEB-CLOUD-006": ("Update through a pipeline", "Let an automated pull request raise the version, so each change is reviewed."),
     "WEB-CLOUD-007": ("Use a remote backend", "Store state in a locked, encrypted backend and add *.tfstate to .gitignore."),
 }
+FIXES.update(K8S_FIXES)
+ALTERNATIVES.update(K8S_ALTERNATIVES)
