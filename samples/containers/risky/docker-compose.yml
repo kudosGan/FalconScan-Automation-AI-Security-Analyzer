@@ -1,0 +1,18 @@
+# Panda Test compose - RISKY example. Made up for testing Falcon Scan; every value is fake.
+services:
+  web:
+    build: .
+    privileged: true
+    user: root
+    network_mode: host
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /etc:/host-etc
+  db:
+    image: postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_PASSWORD: PandaTestFakeDbPass77
+    security_opt:
+      - seccomp:unconfined

@@ -25,6 +25,7 @@ import supplychain
 import apispec
 import cloudconf
 import vulnlib
+import containerconf
 import webfetch
 import secretmask
 from modeldriven import (JS_EVAL, JS_HTML, JS_POSTMESSAGE, JS_STORAGE, _lines, _listed, _secret_values, _strip_comments)
@@ -127,7 +128,7 @@ def _find_secrets(path: str, text: str) -> list[str]:
     found = [s for s in found if not LABEL.match(s)]
     found += [s for s in cloudconf.secrets(path, text) if s != HIDDEN]
     base = path.rsplit("/", 1)[-1].lower()
-    if supplychain.PIPELINE.search(path):
+    if supplychain.PIPELINE.search(path) or containerconf.is_dockerfile(path) or containerconf.is_compose(path, text):
         found += [m.group(1) for m in PIPELINE_SECRET.finditer(text) if not re.match(r"(?i)(changeme|your[-_ ]|x{3,}|example|placeholder|todo|true|false|/run/secrets)", m.group(1))]
     if supplychain.PACKAGE_SETTINGS.search(path):
         found += [m.group(1) for rx in (NPM_TOKEN, NUGET_PASSWORD) for m in rx.finditer(text)]
@@ -207,7 +208,7 @@ def _build(name: str, entries) -> dict:
             except (UnicodeDecodeError, OSError, RuntimeError, zipfile.BadZipFile):
                 collector.problems.append(f"{path} could not be read or is too large")
             continue
-        if not TEXT_FILES.search(path) and not any(rx.search(path) for rx in SUPPLY_FILES):
+        if not TEXT_FILES.search(path) and not any(rx.search(path) for rx in (*SUPPLY_FILES, containerconf.DOCKERFILE)):
             if OTHER_CODE.search(path):
                 unread.append({"path": path, "reason": "this programming language is not checked"})
                 continue
@@ -223,7 +224,7 @@ def _build(name: str, entries) -> dict:
             except (UnicodeDecodeError, OSError, RuntimeError, zipfile.BadZipFile):
                 continue
             described = apispec.is_description(path, head)
-            if not described and not cloudconf.is_manifest(path, head):
+            if not described and not cloudconf.is_manifest(path, head) and not containerconf.is_compose(path, head):
                 continue
         if path.rsplit("/", 1)[-1].lower() in supplychain.LOCK_FILES:
             continue
@@ -316,6 +317,14 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None =
         return                          # tests and bundled library code are checked for secrets only
     if apispec.is_description(path, text):
         apispec.check(label, path, text, add, sid, jp)
+        return
+    if containerconf.is_compose(path, text):
+        containerconf.check(label, path, text, add, sid, jp)
+        return
+    if containerconf.is_dockerfile(path):
+        commented = "\n".join("" if ln.lstrip().startswith("#") else ln for ln in text.split("\n"))
+        supplychain.check_pipeline(label, commented, add, sid, jp)        # downloaded scripts run directly, outside code that can change
+        containerconf.check(label, path, text, add, sid, jp)                # CIS Docker Benchmark section 4
         return
     if cloudconf.handles(path, text) and not supplychain.PIPELINE.search(path):
         cloudconf.check(label, path, text, add, sid, jp)
@@ -792,11 +801,13 @@ FIXES = {
 FIXES.update(codesec.FIXES)
 FIXES.update(supplychain.FIXES)
 FIXES.update(apispec.FIXES)
+FIXES.update(containerconf.FIXES)
 FIXES.update(cloudconf.FIXES)
 scanner.FIXES.update(FIXES)
 scanner.EXAMPLES.update(apispec.EXAMPLES)
+scanner.EXAMPLES.update(containerconf.EXAMPLES)
 scanner.EXAMPLES.update(cloudconf.EXAMPLES)
-scanner.ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in {**apispec.ALTERNATIVES, **cloudconf.ALTERNATIVES}.items()})
+scanner.ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in {**apispec.ALTERNATIVES, **cloudconf.ALTERNATIVES, **containerconf.ALTERNATIVES}.items()})
 scanner.EXAMPLES.update(codesec.EXAMPLES)
 scanner.EXAMPLES.update(supplychain.EXAMPLES)
 scanner.EXAMPLES.update({

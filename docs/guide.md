@@ -394,6 +394,31 @@ CloudFormation, JSON Kubernetes files and live cloud accounts are not checked. H
 so they are reported once as "not scanned" with the count; run `helm template` and scan the result. These checks have been tried on public
 practice projects with deliberately weak settings, not on real company files.
 
+**Container files** (`WEB-CTR-*`, with `WEB-CLOUD-001`, `005`, `006` and `WEB-SEC-001`). A `Dockerfile` (also `Dockerfile.prod`,
+`*.dockerfile` and `Containerfile`) is checked against every item of **CIS Docker Benchmark section 4, "Container Images and Build File"**:
+
+| CIS item | Rule | What the file shows |
+|---|---|---|
+| 4.1 User for the container | `WEB-CTR-001` | No `USER` in the final stage, or `USER root` |
+| 4.2 Trusted base images | `WEB-CLOUD-006` | `FROM` with no version or `:latest` (build stage names are not images) |
+| 4.3 Unnecessary packages | `WEB-CTR-007` | SSH server, sudo, telnet or network tools installed; port 22 offered |
+| 4.4 Scan and rebuild for patches | none | A process: needs other evidence (image scanning in the pipeline) |
+| 4.5 Content Trust | none | A setting of the Docker host: needs other evidence |
+| 4.6 HEALTHCHECK | `WEB-CTR-002` | No `HEALTHCHECK` |
+| 4.7 Update not alone | `WEB-CTR-003` | `apt-get update` in a step of its own |
+| 4.8 setuid and setgid | `WEB-CTR-007` | `chmod u+s` or similar |
+| 4.9 COPY instead of ADD | `WEB-CTR-004` | `ADD` of an address (Medium) or of local files that are not archives (Low) |
+| 4.10 No secrets in Dockerfiles | `WEB-SEC-001`, `WEB-CTR-005` | Typed secrets in `ENV`/`ARG`; `.env`, keys or credential files copied in |
+| 4.11 Verified packages only | `WEB-CTR-006`, `WEB-CI-004` | Signature or certificate checks turned off; downloaded scripts run directly |
+
+A **Docker Compose** file (`docker-compose.yml`, `compose.yaml`, or any YAML with `services:` holding `image:` or `build:`) is
+checked for the runtime settings of section 5 that Compose sets: privileged, powerful capabilities, the host's network, process
+list or shared memory, seccomp or AppArmor turned off, host devices (`WEB-CLOUD-005`); the Docker socket or system folders mounted
+(`WEB-CTR-008`); database and remote-access ports published on every address of the host (`WEB-CLOUD-001`); `user: root`
+(`WEB-CTR-001`); no memory or CPU limit, no read-only file system or no `no-new-privileges` (`WEB-CTR-009`); and images with no
+version. Typed passwords in `environment:` are hidden before saving. Values from `.env` files and build arguments are not followed.
+`samples/containers/risky` shows every checkable item and `samples/containers/fixed` the same setup with each one fixed.
+
 **Known vulnerable libraries** (`WEB-LIB-*`) are checked **only when you choose it**: the tick box in the web scan window, or
 `--check-libraries` with `--web-code`. Falcon Scan then sends **package names, versions and the package system (such as npm, PyPI or Maven)** to
 [OSV.dev](https://osv.dev), an outside vulnerability database. Code, file names and the application's name are not sent. The choice is saved

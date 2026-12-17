@@ -49,6 +49,22 @@ OWASP_API = {
 }
 API_RISK = {rule: risk for risk, rule_ids in OWASP_API.items() for rule in rule_ids}
 
+# CIS Docker Benchmark (v1.6.0), section 4 "Container Images and Build File": every item and the rules that check it in a
+# Dockerfile. An empty list means a file cannot show it; other evidence is needed (a process or a setting of the Docker host).
+CIS_DOCKER = {
+    "4.1 Ensure that a user for the container has been created": ["WEB-CTR-001"],
+    "4.2 Ensure that containers use only trusted base images": ["WEB-CLOUD-006"],
+    "4.3 Ensure that unnecessary packages are not installed in the container": ["WEB-CTR-007"],
+    "4.4 Ensure images are scanned and rebuilt to include security patches": [],
+    "4.5 Ensure Content trust for Docker is Enabled": [],
+    "4.6 Ensure that HEALTHCHECK instructions have been added to container images": ["WEB-CTR-002"],
+    "4.7 Ensure update instructions are not used alone in the Dockerfile": ["WEB-CTR-003"],
+    "4.8 Ensure setuid and setgid permissions are removed": ["WEB-CTR-007"],
+    "4.9 Ensure that COPY is used instead of ADD in Dockerfiles": ["WEB-CTR-004"],
+    "4.10 Ensure secrets are not stored in Dockerfiles": ["WEB-SEC-001", "WEB-CTR-005"],
+    "4.11 Ensure only verified packages are installed": ["WEB-CTR-006", "WEB-CI-004"],
+}
+
 _L = {
     "PA-TRG-001": "02", "PA-TRG-002": "09", "PA-TRG-003": "04", "PA-ACT-001": "04", "PA-ACT-002": "03", "PA-ACT-003": "04",
     "PA-ACT-004": "03", "PA-SEC-001": "08", "PA-CFG-001": "08", "PA-CFG-002": "10", "PA-GOV-001": "09", "PA-GOV-002": "02",
@@ -79,6 +95,8 @@ _L = {
     "WEB-APIDOC-005": "02", "WEB-APIDOC-006": "04", "WEB-APIDOC-007": "02", "WEB-APIDOC-008": "03", "WEB-APIDOC-009": "05",
     "WEB-APIDOC-010": "02", "WEB-APIDOC-011": "05", "WEB-APIDOC-012": "06", "WEB-APIDOC-013": "03", "WEB-APIDOC-014": "09",
     "WEB-APIDOC-015": "04",
+    "WEB-CTR-001": "05", "WEB-CTR-002": "10", "WEB-CTR-003": "07", "WEB-CTR-004": "07", "WEB-CTR-005": "08", "WEB-CTR-006": "07",
+    "WEB-CTR-007": "05", "WEB-CTR-008": "02", "WEB-CTR-009": "05",
     "WEB-API-004": "06", "WEB-BD-001": "04", "WEB-BD-002": "06", "WEB-BD-003": "07", "WEB-BD-004": "07",
     **{f"WEB-SITE-{n:03d}": c for n, c in enumerate(
         ("04", "04", "04", "04", "04", "05", "05", "05", "05", "05", "05", "04", "05", "04", "04", "05", "08", "08", "08"), start=1)},
@@ -329,6 +347,24 @@ RULES: list[dict] = [
        "Forgotten versions and test servers are often less protected."),
     _r("WEB-APIDOC-015", "Data from other services not checked", "Medium", "API security", "CWE-345", OWASP_A08,
        "Webhooks and callbacks that trust the sender or the address let attackers send or receive data."),
+    _r("WEB-CTR-001", "Container runs as root", "Medium", "Cloud setup", "CWE-250", OWASP_A05,
+       "A break-out from the program starts with administrator rights inside the container."),
+    _r("WEB-CTR-002", "No health check", "Low", "Cloud setup", "CWE-754", OWASP_A09,
+       "A container that stops working keeps receiving traffic and is not replaced."),
+    _r("WEB-CTR-003", "Package list updated in a separate step", "Low", "Cloud setup", "CWE-1104", OWASP_A06,
+       "The cached update step can make later builds install old, unpatched packages."),
+    _r("WEB-CTR-004", "ADD used instead of COPY", "Low", "Cloud setup", "CWE-494", OWASP_A08,
+       "ADD can fetch addresses and unpack archives without checks."),
+    _r("WEB-CTR-005", "Secret file copied into the image", "High", "Cloud setup", "CWE-538", OWASP_A05,
+       "Keys and .env files inside an image can be read by anyone who can pull it."),
+    _r("WEB-CTR-006", "Packages or downloads not verified", "Medium", "Cloud setup", "CWE-295", OWASP_A08,
+       "Turning off signature or certificate checks lets tampered packages in."),
+    _r("WEB-CTR-007", "Remote-access or admin tools in the image", "Medium", "Cloud setup", "CWE-250", OWASP_A05,
+       "SSH, sudo, network tools and setuid programs help an attacker who gets in."),
+    _r("WEB-CTR-008", "Host system given to a container", "High", "Cloud setup", "CWE-250", OWASP_A01,
+       "The Docker socket or system folders let a container take over the host."),
+    _r("WEB-CTR-009", "Container limits and hardening not set", "Low", "Cloud setup", "CWE-770", OWASP_A05,
+       "No memory or CPU limit, writable file system or no no-new-privileges."),
     _r("WEB-CLOUD-001", "Network open to the whole internet", "High", "Cloud setup", "CWE-284", OWASP_A05,
        "Anyone on the internet can try to connect."),
     _r("WEB-CLOUD-002", "Storage or database open to the public", "High", "Cloud setup", "CWE-732", OWASP_A01,

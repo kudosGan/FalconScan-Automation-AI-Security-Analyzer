@@ -1,0 +1,27 @@
+# Panda Test compose - FIXED example. Made up for testing Falcon Scan; every value is fake.
+services:
+  web:
+    build: .
+    user: "1000:1000"
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1.0
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./data:/app/data:ro
+  db:
+    image: postgres:16.2-alpine
+    read_only: true
+    tmpfs: [/tmp, /var/run/postgresql]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 1.0
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+secrets:
+  db_password:
+    file: ./db_password.txt
