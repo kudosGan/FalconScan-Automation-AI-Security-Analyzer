@@ -366,7 +366,22 @@ Django `DEBUG`, `ALLOWED_HOSTS = ['*']` and insecure cookie settings (`WEB-CODE-
 (`WEB-CODE-006`); passwords and tokens written to logs (`WEB-CODE-008`); passwords compared with fixed text (`WEB-BD-001`); and write
 routes with no visible sign-in check (`WEB-API-003`). Python 2 files cannot be read and are reported as not scanned. Values passed
 between files or stored in objects are not followed. `samples/python/risky/app.py` shows each problem and `samples/python/fixed/app.py`
-the same app fixed. PHP, Java, Ruby, Go and other program files are still listed as **not scanned** (`WEB-COV-001`).
+the same app fixed.
+
+**Java** (`.java`: Spring, Jakarta/Java EE servlets and plain Java) cannot be read with Python's parser, so each file (without
+comments) is split into methods by matching braces. Parameters annotated `@RequestParam`, `@PathVariable`, `@RequestBody`,
+`@RequestHeader` or `@CookieValue`, plain parameters of a route, and `request.getParameter()` and similar calls count as request
+data, followed through assignments in the method. `Integer.parseInt`, `getFileName()` and similar calls end the trace, and a path
+checked with `normalize()` and `startsWith()` is accepted. The same rules as for Python are reported, plus JDBC, JdbcTemplate and
+JPA queries; `Runtime.exec` and shell `ProcessBuilder` calls (separate arguments without a shell are not reported); SpEL, OGNL and
+script engines; `ObjectInputStream`, `XMLDecoder`, XStream, Jackson default typing and SnakeYAML; XML factories without
+`disallow-doctype-decl`; trust-all certificate managers and host name verifiers; `JWT.decode` and unsigned JJWT parsing; MD5, SHA
+and NoOp password encoders; DES, RC4 and `"AES"` (which means ECB); `new Random()` and `Math.random()` for tokens; `csrf().disable()`
+and `anyRequest().permitAll()`; `@CrossOrigin` without origins; and write mappings with no `@PreAuthorize`, `@Secured` or
+`@RolesAllowed`. **Spring settings** (`application*.properties` and `.yml`) are checked for stack traces in error answers, the H2
+console, every Actuator endpoint exposed, debug mode, insecure session cookies and logged SQL, and their typed passwords are hidden.
+Tests under `src/test/` are checked for secrets only. `samples/java/risky` shows each problem and `samples/java/fixed` the same
+app fixed. PHP, Kotlin, Ruby, Go and other program files are still listed as **not scanned** (`WEB-COV-001`).
 To try these checks, upload `samples/Panda Test .NET.zip` (made-up, deliberately unsafe code).
 
 **Supply chain checks** (`WEB-DEP-*`, `WEB-CI-*`) read `package.json` (and whether a lock file is with it), NuGet project and settings

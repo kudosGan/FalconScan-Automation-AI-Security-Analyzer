@@ -27,6 +27,7 @@ import cloudconf
 import vulnlib
 import containerconf
 import pycode
+import javacode
 import webfetch
 import secretmask
 from modeldriven import (JS_EVAL, JS_HTML, JS_POSTMESSAGE, JS_STORAGE, _lines, _listed, _secret_values, _strip_comments)
@@ -37,7 +38,7 @@ ENVIRONMENTS = ("Development", "Test", "Production")
 PHASES = ("Before release", "After release", "Routine check")
 HIDDEN = "***redacted***"
 
-TEXT_FILES = re.compile(r"(?i)(\.(js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|less|vue|svelte|cs|cshtml|sql|tf|tfvars|bicep|bicepparam|py)|(^|/)\.env(\.[\w.\-]+)?|(^|/)(next|vite)\.config\.\w+|(^|/)(package|vercel|netlify)\.json|(^|/)appsettings(\.[\w\-]+)?\.json|(^|/)(web|app)(\.\w+)?\.config|(^|/)netlify\.toml)$")
+TEXT_FILES = re.compile(r"(?i)(\.(js|jsx|ts|tsx|mjs|cjs|html|htm|css|scss|less|vue|svelte|cs|cshtml|sql|tf|tfvars|bicep|bicepparam|py|java)|(^|/)\.env(\.[\w.\-]+)?|(^|/)(next|vite)\.config\.\w+|(^|/)(package|vercel|netlify)\.json|(^|/)appsettings(\.[\w\-]+)?\.json|(^|/)(web|app)(\.\w+)?\.config|(^|/)netlify\.toml)$")
 # Build pipelines and package settings, read for the supply chain checks.
 SUPPLY_FILES = (supplychain.PIPELINE, supplychain.PACKAGE_SETTINGS, supplychain.PROJECT_FILE)
 # A secret typed into a pipeline or package settings file, which is not quoted the way program code is.
@@ -45,9 +46,9 @@ PIPELINE_SECRET = re.compile(r"""(?im)^[ \t]*(?:-[ \t]+)?(?:ENV[ \t]+|ARG[ \t]+|
 NPM_TOKEN = re.compile(r"""(?i)(?:_authToken|_auth|_password|npmAuthToken)\s*[=:]\s*["']?([^\s"'$<{*]{8,300})""")
 NUGET_PASSWORD = re.compile(r"""(?i)key\s*=\s*"(?:ClearTextPassword|Password|apikey)"\s+value\s*=\s*"([^"%$]{4,300})\"""")
 # Program code in other languages is reported as not checked, so that it is never mistaken for code that passed.
-OTHER_CODE = re.compile(r"(?i)\.(php|phtml|java|kt|rb|go|rs|vb|fs|aspx|ascx|ashx|asmx|jsp|cfm|pl|swift|c|cpp)$")
+OTHER_CODE = re.compile(r"(?i)\.(php|phtml|kt|rb|go|rs|vb|fs|aspx|ascx|ashx|asmx|jsp|cfm|pl|swift|c|cpp)$")
 SKIP_DIRS = {"obj", "node_modules", ".next", ".git", "dist", "build", "out", "coverage", "vendor", ".vercel", ".cache", ".turbo", ".terraform", "__macosx", ".venv", "venv", "site-packages", "__pycache__", ".gradle"}
-TEST_FILE = re.compile(r"(?i)(^|/)(__tests__|__mocks__|tests?|e2e|cypress)/|\.(test|spec|stories)\.\w+$|\.tests?/|(?-i:Tests?)\.cs$|(^|/)(test_[^/]+|[^/]+_test|conftest)\.py$")
+TEST_FILE = re.compile(r"(?i)(^|/)(__tests__|__mocks__|tests?|e2e|cypress)/|\.(test|spec|stories)\.\w+$|\.tests?/|(?-i:Tests?)\.cs$|(^|/)(test_[^/]+|[^/]+_test|conftest)\.py$|(^|/)src/test/|(?-i:Tests?|IT)\.java$")
 BUILD_DIR = re.compile(r"(?i)^(dist|build)[-_]")          # such as dist-site or build_prod
 # Words joined by dashes, such as autocomplete="current-password" or a class name, are labels rather than credentials.
 LABEL = re.compile(r"^[a-z]+(-[a-z]+)+$")
@@ -129,7 +130,7 @@ def _find_secrets(path: str, text: str) -> list[str]:
     found = [s for s in found if not LABEL.match(s)]
     found += [s for s in cloudconf.secrets(path, text) if s != HIDDEN]
     base = path.rsplit("/", 1)[-1].lower()
-    if supplychain.PIPELINE.search(path) or containerconf.is_dockerfile(path) or containerconf.is_compose(path, text):
+    if supplychain.PIPELINE.search(path) or containerconf.is_dockerfile(path) or containerconf.is_compose(path, text) or javacode.SPRING_CONFIG.search(path):
         found += [m.group(1) for m in PIPELINE_SECRET.finditer(text) if not re.match(r"(?i)(changeme|your[-_ ]|x{3,}|example|placeholder|todo|true|false|/run/secrets)", m.group(1))]
     if supplychain.PACKAGE_SETTINGS.search(path):
         found += [m.group(1) for rx in (NPM_TOKEN, NUGET_PASSWORD) for m in rx.finditer(text)]
@@ -209,7 +210,7 @@ def _build(name: str, entries) -> dict:
             except (UnicodeDecodeError, OSError, RuntimeError, zipfile.BadZipFile):
                 collector.problems.append(f"{path} could not be read or is too large")
             continue
-        if not TEXT_FILES.search(path) and not any(rx.search(path) for rx in (*SUPPLY_FILES, containerconf.DOCKERFILE)):
+        if not TEXT_FILES.search(path) and not any(rx.search(path) for rx in (*SUPPLY_FILES, containerconf.DOCKERFILE, javacode.SPRING_CONFIG)):
             if OTHER_CODE.search(path):
                 unread.append({"path": path, "reason": "this programming language is not checked"})
                 continue
@@ -316,6 +317,9 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None =
             f"{label} holds a literal credential (line{'s' if len(nums) > 1 else ''} {', '.join(map(str, nums[:5]))}). The value was removed before the file was saved.", sid, jp)
     if TEST_FILE.search(path) or re.search(r"\.min\.(js|css)$", low):
         return                          # tests and bundled library code are checked for secrets only
+    if javacode.SPRING_CONFIG.search(path):
+        javacode.check_config(label, text, add, sid, jp)
+        return
     if apispec.is_description(path, text):
         apispec.check(label, path, text, add, sid, jp)
         return
@@ -373,6 +377,9 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None =
         return
     if low.endswith(".py"):
         pycode.check(label, path, text, add, sid, jp)                      # Python syntax tree, with data followed inside each function
+        return
+    if javacode.JAVA_FILE.search(path):
+        javacode.check(label, path, _strip_comments(text), add, sid, jp)    # Java: methods split by braces, request data followed inside each
         return
     if low.endswith(".config") or (low.endswith(".json") and base.startswith("appsettings")):
         trusted = [m.start() for m in codesec.NET_TRUST_CERT.finditer(text)]
