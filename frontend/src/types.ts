@@ -55,7 +55,9 @@ export type Rule = {
 /** A named scan configuration: which rules run and any severity overrides. */
 /** A word or phrase that must not appear in an automation file. Plain text, matched without regard to capitals. */
 export type CustomRule = { id: string; title: string; severity: Severity; text: string; fix: string; enabled: boolean };
-export type Policy = { name: string; disabled: string[]; severity: Record<string, Severity>; custom?: CustomRule[] };
+export type Policy = { name: string; disabled: string[]; severity: Record<string, Severity>; custom?: CustomRule[]; approved?: string[] };
+
+export type License = { enforced: boolean; plan: "trial" | "premium" | null; name: string; ends: string | null; daysLeft: number | null; active: boolean; message: string };
 
 export type IssueStatus = "Open" | "In progress" | "Fixed" | "Accepted risk" | "Noise";
 export const ISSUE_STATUSES: IssueStatus[] = ["Open", "In progress", "Fixed", "Accepted risk", "Noise"];

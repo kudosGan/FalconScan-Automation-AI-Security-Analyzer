@@ -34,11 +34,12 @@ CSRF_HEADER = "x-falcon-csrf"
 SAFE = {"GET", "HEAD", "OPTIONS"}
 LOCAL_USER = {"id": 0, "username": "local", "displayName": "Local user", "role": "admin", "active": True,
               "createdAt": None, "lastLogin": None, "locked": False}
-PUBLIC = {("GET", "/account/state"), ("POST", "/account/login"), ("POST", "/account/setup"),
+PUBLIC = {("GET", "/license"), ("GET", "/account/state"), ("POST", "/account/login"), ("POST", "/account/setup"),
           ("GET", "/account/github/start"), ("GET", "/account/github/callback")}
 AUDITED = {("POST", "/scan/upload"): "scan.run", ("POST", "/scan"): "scan.run.live", ("POST", "/gate"): "gate.run",
            ("POST", "/fix"): "fix.generate", ("POST", "/report/pdf"): "report.pdf", ("POST", "/solution/extract"): "solution.import",
-           ("POST", "/web/extract"): "web.code.import"}
+           ("POST", "/web/extract"): "web.code.import",
+           ("PUT", "/admin/license"): "license.activate"}
 
 
 def auth_enabled() -> bool:
@@ -719,7 +720,7 @@ def data_set_issue(request: Request, body: dict = Body(...)):
 @data.put("/data/policy")
 def data_set_policy(request: Request, body: dict = Body(...)):
     pol = store.set_policy(body)
-    _log(request, "policy.update", pol["name"], {"disabledRules": len(pol["disabled"]), "overrides": len(pol["severity"])})
+    _log(request, "policy.update", pol["name"], {"disabledRules": len(pol["disabled"]), "overrides": len(pol["severity"]), "approved": len(pol["approved"])})
     return pol
 
 

@@ -17,6 +17,7 @@ export default function ScanConfigDialog({ policy, onSave, onClose }: Props) {
   const [name, setName] = useState(policy.name);
   const [disabled, setDisabled] = useState(new Set(policy.disabled));
   const [sev, setSev] = useState<Record<string, Severity>>(policy.severity);
+  const [approved, setApproved] = useState((policy.approved ?? []).join("\n"));
   const [err, setErr] = useState("");
 
   useEffect(() => { api.rules().then(setRules).catch((e) => setErr(e.message)); }, []);
@@ -67,11 +68,15 @@ export default function ScanConfigDialog({ policy, onSave, onClose }: Props) {
             </tbody>
           </table>
         </div>
+        <label className="cfg-approved">
+          <span>Approved for desktop applications: one domain, library, file or service name per line. These are not flagged.</span>
+          <textarea rows={3} value={approved} onChange={(e) => setApproved(e.target.value)} placeholder={"mycompany.com\nPandaTest.dll"} />
+        </label>
         <div className="cfg-foot">
           <span className="cfg-note">{enabled} of {rules.length} rules enabled · {Object.keys(sev).length} severity override(s)</span>
           <span className="btns">
-            <button onClick={() => { setName(DEFAULT_POLICY.name); setDisabled(new Set()); setSev({}); }}>Reset</button>
-            <button className="primary" onClick={() => onSave({ ...policy, name: name.trim() || "Custom scan", disabled: [...disabled], severity: sev })}>Save</button>
+            <button onClick={() => { setName(DEFAULT_POLICY.name); setDisabled(new Set()); setSev({}); setApproved(""); }}>Reset</button>
+            <button className="primary" onClick={() => onSave({ ...policy, name: name.trim() || "Custom scan", disabled: [...disabled], severity: sev, approved: approved.split("\n").map((l) => l.trim()).filter(Boolean) })}>Save</button>
             <button onClick={onClose}>Cancel</button>
           </span>
         </div>

@@ -1,0 +1,3 @@
+<Project>
+  <ItemDefinitionGroup><Link><RandomizedBaseAddress>false</RandomizedBaseAddress></Link></ItemDefinitionGroup>
+</Project>

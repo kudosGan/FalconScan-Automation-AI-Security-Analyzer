@@ -1,7 +1,7 @@
 import base64
 import binascii
 import httpx
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import auth
@@ -15,6 +15,7 @@ import fixer
 import rpascan  # noqa: F401  (registers the RPA rule guidance)
 import sbom
 import gate
+import licensing
 import pdf
 import scanner
 import webfetch
@@ -38,6 +39,19 @@ def _guard(fn, *a, **kw):
         raise HTTPException(500, str(e))
     except httpx.HTTPStatusError as e:
         raise HTTPException(e.response.status_code, str(e))
+
+
+@app.get("/license")
+def license_status():
+    return licensing.status()
+
+
+@app.put("/admin/license")                  # paths under /admin/ need the admin role when sign-in is on
+def license_activate(body: dict = Body(...)):
+    try:
+        return licensing.activate(str(body.get("key", ""))[:4000])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.post("/auth/login")
@@ -71,6 +85,7 @@ class Policy(BaseModel):
     severity: dict[str, str] = {}
     custom: list[dict] = []   # custom text rules, see customrules.py
     dlp: dict | None = None   # optional DLP connector policy: {business, nonBusiness, blocked, defaultGroup}
+    approved: list[str] = []  # desktop applications: outside addresses, libraries and services that are allowed
 
 
 @app.get("/platforms")
@@ -96,7 +111,7 @@ def _scan_live(flow: dict, policy: dict | None) -> dict:
     return customrules.apply(scanner.scan_flow(flow, policy), flow, (policy or {}).get("custom"))
 
 
-@app.post("/scan")
+@app.post("/scan", dependencies=[Depends(licensing.require)])
 def scan(req: ScanRequest):
     results = []
     for fid in req.flowIds:
@@ -147,7 +162,7 @@ class FixRequest(BaseModel):
     policy: Policy | None = None
 
 
-@app.post("/fix")
+@app.post("/fix", dependencies=[Depends(licensing.require)])
 def fix(req: FixRequest):
     """A corrected copy of the flow for the findings with a safe automatic fix, plus what was and was not changed."""
     try:
@@ -220,7 +235,7 @@ def pentest_token(url: str):
         raise HTTPException(400, str(e))
 
 
-@app.post("/pentest/run")
+@app.post("/pentest/run", dependencies=[Depends(licensing.require)])
 def pentest_run(req: PentestRequest, request: Request):
     """Run the safe probes, or the two-account permission test, on listed pages of an approved Development or Test site.
     See activetest for the rules and signin for how sign-in details are handled."""
@@ -260,7 +275,7 @@ class GateRequest(BaseModel):
     waivers: list[Waiver] = []
 
 
-@app.post("/gate")
+@app.post("/gate", dependencies=[Depends(licensing.require)])
 def release_gate(req: GateRequest, request: Request):
     """Scan the files and decide whether they may go to production under the given policy."""
     _log_site_checks(request, req.files)
@@ -272,7 +287,7 @@ def release_gate(req: GateRequest, request: Request):
         raise HTTPException(400, str(e))
 
 
-@app.post("/scan/upload")
+@app.post("/scan/upload", dependencies=[Depends(licensing.require)])
 def scan_upload(req: UploadRequest, request: Request):
     """Scan flow JSON files supplied by the user. No Microsoft sign-in needed."""
     _log_site_checks(request, req.files)

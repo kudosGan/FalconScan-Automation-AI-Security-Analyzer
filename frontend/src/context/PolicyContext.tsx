@@ -4,7 +4,7 @@ import type { Policy } from "../types";
 import { useServerData } from "./ServerDataContext";
 
 const KEY = "murphygan.policy";
-export const DEFAULT_POLICY: Policy = { name: "Normal scan", disabled: [], severity: {}, custom: [] };
+export const DEFAULT_POLICY: Policy = { name: "Normal scan", disabled: [], severity: {}, custom: [], approved: [] };
 
 type PolicyState = { policy: Policy; setPolicy: (p: Policy) => void };
 const Ctx = createContext<PolicyState | null>(null);

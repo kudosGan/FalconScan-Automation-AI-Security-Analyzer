@@ -4,6 +4,7 @@ import Logo from "../components/Logo";
 import SiteHeader from "../components/SiteHeader";
 import { BRAND, TUTORIAL_URL } from "../brand";
 import { useSession } from "../context/SessionContext";
+import Plans from "../components/Plans";
 import PencilIcon, { type IconName } from "../components/PencilIcon";
 
 // "Full" means every item of the named public standard has at least one rule and a test; "standard" names it on the card.
@@ -14,6 +15,8 @@ const platforms: { title: string; status: string; text: string; standard?: strin
   { title: "n8n and Make", status: "Full", standard: "OWASP Low-Code/No-Code Top 10: 10 of 10 categories checked", text: "Workflow exports: open webhooks, hard-coded secrets, plain HTTP, disabled TLS checks, shell and code steps, SQL built from data and AI services." },
   { title: "Web applications", status: "Full", standard: "OWASP Top 10 (2021): 10 of 10 categories checked; design review (A04) needs other evidence",
     text: "JavaScript/TypeScript, C#, Python (Flask, Django, FastAPI), Java (Spring), PHP (Laravel) and Go code: injection, access control, unsafe deserialization, path traversal, SSRF, weak crypto and tokens, sign-in and cookie settings, error handling, logging and possible backdoors, followed through variables. Plus the library check, package and build pipeline checks and read-only checks of running sites. Other languages are reported as not scanned." },
+  { title: "Desktop applications", status: "Full", standard: "OWASP Desktop App Security Top 10 (2021): 10 of 10 checked in source, on made-up code so far",
+    text: "C#, Java and C/C++ source: injection from screen input, passwords, secrets, weak encryption, administrator rights, build protections, unsafe functions, outside addresses, third-party services and libraries built in. Running-computer settings, code signing of the built program and memory faults need other evidence. Add the source .zip under web applications." },
   { title: "API description files", status: "Full", standard: "OWASP API Security Top 10 (2023): 10 of 10 covered",
     text: "OpenAPI and Swagger files: access to other people's records, admin actions, weak sign-in, fields callers should not set, secret fields in answers, size and rate limits, addresses the server may call, error details, old versions and unchecked webhooks." },
   { title: "Cloud setup files", status: "Full", standard: "CIS AWS and Azure Foundations, OWASP Kubernetes Top 10 (2022), CIS Docker Benchmark section 4",
@@ -54,9 +57,12 @@ export default function Landing() {
         <p>Check automations, AI agents, web applications, API description files and cloud setup files for hard-coded secrets, insecure connections, risky actions and known library flaws. Get a fix for each finding, and reports for approval before go-live.</p>
         <AppLink className="btn big" to={cta.to}>{cta.text}</AppLink>{" "}
         <a className="btn big ghost" href="#platforms">See what it scans</a>{" "}
+        <a className="btn big ghost" href="#plans">Trial and Premium</a>{" "}
         <a className="btn big ghost" href={TUTORIAL_URL} target="_blank" rel="noopener noreferrer">Tutorial: learn Falcon Scan</a>
         {staticSite && LOCAL_APP && <p className="hero-note">Login opens Falcon Scan running on your own PC. Not installed yet? See <a href="#local">Run it on your PC</a>.</p>}
       </section>
+
+      <Plans />
 
       <section id="platforms" className="band">
         <h2>What it scans</h2>
@@ -64,7 +70,7 @@ export default function Landing() {
         <div className="cards">
           {platforms.map((p) => (
             <div key={p.title} className="card">
-              <span className={"pill " + (p.status === "Full" ? "full" : p.status === "Active" ? "on" : "basic")}>{p.status}</span>
+              <span className={"pill " + (p.status === "Full" ? "full" : p.status === "Active" || p.status === "New" ? "on" : "basic")}>{p.status}</span>
               <h3>{p.title}</h3>
               {p.standard && <p className="standard">{p.standard}</p>}
               <p className="muted">{p.text}</p>

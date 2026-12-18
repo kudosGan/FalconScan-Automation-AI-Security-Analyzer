@@ -26,6 +26,7 @@ import apispec
 import cloudconf
 import vulnlib
 import containerconf
+import desktopscan
 import pycode
 import javacode
 import phpcode
@@ -50,7 +51,7 @@ PIPELINE_SECRET = re.compile(r"""(?im)^[ \t]*(?:-[ \t]+)?(?:ENV[ \t]+|ARG[ \t]+|
 NPM_TOKEN = re.compile(r"""(?i)(?:_authToken|_auth|_password|npmAuthToken)\s*[=:]\s*["']?([^\s"'$<{*]{8,300})""")
 NUGET_PASSWORD = re.compile(r"""(?i)key\s*=\s*"(?:ClearTextPassword|Password|apikey)"\s+value\s*=\s*"([^"%$]{4,300})\"""")
 # Program code in other languages is reported as not checked, so that it is never mistaken for code that passed.
-OTHER_CODE = re.compile(r"(?i)\.(kt|rb|rs|vb|fs|aspx|ascx|ashx|asmx|jsp|cfm|pl|swift|c|cpp)$")
+OTHER_CODE = re.compile(r"(?i)\.(kt|rb|rs|vb|fs|aspx|ascx|ashx|asmx|jsp|cfm|pl|swift)$")
 SKIP_DIRS = {"obj", "node_modules", ".next", ".git", "dist", "build", "out", "coverage", "vendor", ".vercel", ".cache", ".turbo", ".terraform", "__macosx", ".venv", "venv", "site-packages", "__pycache__", ".gradle"}
 TEST_FILE = re.compile(r"(?i)(^|/)(__tests__|__mocks__|tests?|e2e|cypress)/|\.(test|spec|stories)\.\w+$|\.tests?/|(?-i:Tests?)\.cs$|(^|/)(test_[^/]+|[^/]+_test|conftest)\.py$|(^|/)src/test/|(?-i:Tests?|IT)\.java$|(?-i:Test)\.php$|_test\.go$")
 BUILD_DIR = re.compile(r"(?i)^(dist|build)[-_]")          # such as dist-site or build_prod
@@ -190,6 +191,7 @@ def _net_output(parts: list[str]) -> str | None:
 def _build(name: str, entries) -> dict:
     """entries: [(path, size, read)] -> {"flows", "skipped", "warning"?} in the shape of a solution .zip read."""
     files, unread, skipped_dirs, total = [], [], set(), 0
+    binaries: list[str] = []
     entries = list(entries)
     locks = sorted({path.rsplit("/", 1)[0] + "/" if "/" in path else "" for path, _, _ in entries
                     if path.rsplit("/", 1)[-1].lower() in supplychain.LOCK_FILES and not any(_skipped(p) for p in path.split("/")[:-1])})
@@ -214,7 +216,14 @@ def _build(name: str, entries) -> dict:
             except (UnicodeDecodeError, OSError, RuntimeError, zipfile.BadZipFile):
                 collector.problems.append(f"{path} could not be read or is too large")
             continue
-        if not TEXT_FILES.search(path) and not any(rx.search(path) for rx in (*SUPPLY_FILES, containerconf.DOCKERFILE, javacode.SPRING_CONFIG)):
+        if re.search(r"(?i)\.(zip|7z|rar|war|ear|msi|nupkg|tar|tgz|gz)$", path):
+            unread.append({"path": path, "reason": "an archive or installer inside the project is not opened"})
+            continue
+        if desktopscan.BINARY.search(path):
+            binaries.append(path)
+            continue
+        if not TEXT_FILES.search(path) and not any(rx.search(path) for rx in (*SUPPLY_FILES, containerconf.DOCKERFILE, javacode.SPRING_CONFIG,
+                                                                            desktopscan.SOURCE, desktopscan.PROJECT)):
             if OTHER_CODE.search(path):
                 unread.append({"path": path, "reason": "this programming language is not checked"})
                 continue
@@ -263,7 +272,7 @@ def _build(name: str, entries) -> dict:
     if not code:
         return {"flows": [], "skipped": notes, "warning": NOTHING_READ}
     safe = re.sub(r"[^\w .()\-]+", "_", name).strip(" .")[:80] or "web app"
-    doc = {"format": CODE_FORMAT, "name": safe, "files": files, "unread": unread, "skippedFolders": sorted(skipped_dirs), "lockFolders": locks, **collector.result()}
+    doc = {"format": CODE_FORMAT, "name": safe, "files": files, "unread": unread, "skippedFolders": sorted(skipped_dirs), "lockFolders": locks, "binaries": binaries, **collector.result()}
     return {"flows": [{"filename": f"{safe} - web code.json", "content": doc}], "skipped": notes}
 
 
@@ -275,6 +284,8 @@ def read_project_zip(filename: str, data: bytes) -> dict:
     infos = [i for i in zf.infolist() if not i.is_dir()]
     if len(infos) > MAX_ENTRIES or sum(i.file_size for i in infos) > MAX_ZIP_BYTES:
         raise ValueError("The archive is too large. Leave node_modules and build output out of the .zip.")
+    if any(i.flag_bits & 1 for i in infos):
+        raise ValueError("This .zip is password protected, so its files cannot be read and nothing was scanned. Zip the source folder again without a password.")
     return _build(re.sub(r"(?i)\.zip$", "", filename),
                   [(i.filename.replace("\\", "/"), i.file_size, lambda i=i: zf.read(i)) for i in infos])
 
@@ -377,6 +388,8 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None =
             add("Medium", "WEB-CODE-004", "Debug mode or unsafe framework setting",
                 f"{label} turns debug mode on ({_lines(code, debug)}). Debug pages show code, settings and sometimes secrets.", sid, [*jp, "env-debug"])
         return
+    if desktopscan.NATIVE.search(path) or low.endswith(".xaml") or desktopscan.PROJECT.search(path):
+        return                          # read by the desktop check across the whole project
     if low.endswith(".sql"):
         codesec.check_sql_file(label, text, add, sid, jp)
         return
@@ -447,11 +460,11 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None =
                 f"{label} loads scripts from {_listed(sorted(set(outside)))} without an integrity value.", sid, jp)
 
 
-def _scan_code(filename: str, content: dict, add) -> tuple[str, str, str, list, dict]:
+def _scan_code(filename: str, content: dict, add, approved: list | None = None) -> tuple[str, str, str, list, dict]:
     files = [f for f in content.get("files") or [] if isinstance(f, dict) and isinstance(f.get("text"), str)]
     if not files:
         raise ValueError("This web code document holds no files.")
-    name = f"{content.get('name') or filename} (web code)"
+    name = f"{content.get('name') or filename} ({'desktop' if desktopscan.is_desktop(files) else 'web'} code)"
     steps = [_step("flow:config", name, "Metadata", {"files": len(files)})]
     names = {str(f.get("path", "")).rsplit("/", 1)[-1].lower() for f in files}
     for i, f in enumerate(files):
@@ -473,6 +486,9 @@ def _scan_code(filename: str, content: dict, add) -> tuple[str, str, str, list, 
         add("Medium", "WEB-COV-001", "Part of the application was not scanned",
             f"{len(unread)} file(s) were not read: {_listed([str(u.get('path')) for u in unread])}.", "flow", ["unread"])
     libraries = _check_libraries(content, add, steps)
+    desktop = desktopscan.is_desktop(files)
+    built = [str(b) for b in content.get("binaries") or []]
+    talks = desktopscan.check(files, built, add, _strip_comments, approved) if desktop else {}
     framework = "Next.js" if any(n.startswith("next.config.") for n in names) else None
     if any(n.endswith(codesec.CSHARP) for n in names):
         framework = f"{framework} and .NET" if framework else ".NET"
@@ -485,8 +501,8 @@ def _scan_code(filename: str, content: dict, add) -> tuple[str, str, str, list, 
     services = sorted({h for f in files if not TEST_FILE.search(str(f.get("path", ""))) for h in OUTSIDE_HOST.findall(f["text"])
                        if not any(h.lower() == x or h.lower().endswith("." + x) for x in NAME_ONLY_HOSTS)})
     md = {"Outside addresses named in the files": _listed(services, 20) or None, "Files scanned": len(files), "Files not read": len(unread) or None, "Framework seen": framework,
-          "Folders left out": ", ".join(content.get("skippedFolders") or []) or None, "Library vulnerabilities": libraries}
-    return name, "Web application", "Source code", steps, md
+          "Folders left out": ", ".join(content.get("skippedFolders") or []) or None, "Library vulnerabilities": libraries, **talks}
+    return name, "Web application", "Desktop application source" if desktop else "Source code", steps, md
 
 
 def _check_libraries(content: dict, add, steps: list) -> str:
@@ -792,7 +808,7 @@ def scan_web(filename: str, content: dict, policy: dict | None = None) -> dict:
     findings: list[dict] = []
     add = _add_to(findings)
     if kind == CODE_FORMAT:
-        name, platform, typ, steps, md = _scan_code(base, content, add)
+        name, platform, typ, steps, md = _scan_code(base, content, add, (policy or {}).get("approved"))
     else:
         name, platform, typ, steps, md = _scan_site(content, add)
     steps[0]["kind"] = "flow"
@@ -864,6 +880,7 @@ FIXES.update(supplychain.FIXES)
 FIXES.update(apispec.FIXES)
 FIXES.update(containerconf.FIXES)
 FIXES.update(weakdesign.FIXES)
+FIXES.update(desktopscan.FIXES)
 FIXES.update({
     "WEB-CODE-001": ["Never load pickle, marshal or full YAML from data you did not create. Use JSON, or yaml.safe_load."],
     "WEB-CODE-003": ["Take only a file name (secure_filename or basename), join it to a fixed folder, and check the result stays inside it.",
@@ -949,5 +966,6 @@ _ALT = {
     "WEB-SITE-019": ("Publish only built files", "Deploy a build output folder, never the project folder."),
     **codesec.ALTERNATIVES,
     **supplychain.ALTERNATIVES,
+    **desktopscan.ALTERNATIVES,
 }
 scanner.ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in _ALT.items()})

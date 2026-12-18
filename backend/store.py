@@ -6,6 +6,7 @@ import json
 from datetime import datetime, timezone
 
 import customrules
+import desktopscan
 import db
 import secretmask
 
@@ -133,7 +134,7 @@ def set_setting(key: str, value) -> None:
                   (key, json.dumps(value)))
 
 
-DEFAULT_POLICY = {"name": "Normal scan", "disabled": [], "severity": {}, "custom": []}
+DEFAULT_POLICY = {"name": "Normal scan", "disabled": [], "severity": {}, "custom": [], "approved": []}
 
 
 def get_policy() -> dict:
@@ -144,7 +145,7 @@ def set_policy(p: dict) -> dict:
     sev = {k: v for k, v in (p.get("severity") or {}).items() if v in ("High", "Medium", "Low")}
     clean = {"name": _text(p.get("name"), 100) or DEFAULT_POLICY["name"],
              "disabled": [str(x)[:40] for x in (p.get("disabled") or [])][:200], "severity": sev,
-             "custom": customrules.clean(p.get("custom"))}
+             "custom": customrules.clean(p.get("custom")), "approved": desktopscan.clean_approved(p.get("approved"))}
     set_setting("policy", clean)
     return clean
 

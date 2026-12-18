@@ -1,9 +1,9 @@
 import type {
-  AccountState, AdminUser, AuditEntry, AuditVerify, Bootstrap, DirectoryInfo, Env, Flow, FlowResult, FixResult, PentestConfig, PentestRun, QAssist, QAssistStatus, QDefinition, QPlan, QReport, QState, QStatus, QTemplate, IssueState, LoginInfo, Policy, Role, Rule, ScanRecord,
+  AccountState, AdminUser, AuditEntry, AuditVerify, Bootstrap, DirectoryInfo, Env, Flow, FlowResult, FixResult, PentestConfig, PentestRun, QAssist, QAssistStatus, QDefinition, QPlan, QReport, QState, QStatus, QTemplate, IssueState, License, LoginInfo, Policy, Role, Rule, ScanRecord,
   ScanResponse, Schedule, SchedulesResponse, SessionUser, SolutionFlows, TicketConfig, TicketLink,
 } from "../types";
 
-const wire = (p?: Policy) => (p ? { disabled: p.disabled, severity: p.severity, custom: p.custom ?? [] } : undefined);
+const wire = (p?: Policy) => (p ? { disabled: p.disabled, severity: p.severity, custom: p.custom ?? [], approved: p.approved ?? [] } : undefined);
 const JSON_HEADERS = { "Content-Type": "application/json" };
 const json = (body: unknown) => ({ headers: JSON_HEADERS, body: JSON.stringify(body) });
 
@@ -37,6 +37,8 @@ export const api = {
   flows: (env: string, admin: boolean) => request<Flow[]>(`/environments/${env}/flows?admin=${admin}`),
   flow: (env: string, id: string, admin: boolean) => request<unknown>(`/environments/${env}/flows/${id}?admin=${admin}`),
   rules: () => request<Rule[]>("/rules"),
+  license: () => request<License>("/license"),
+  activateLicense: (key: string) => request<License>("/admin/license", { method: "PUT", ...json({ key }) }),
   scanUpload: (files: { filename: string; content: unknown }[], policy?: Policy, signal?: AbortSignal) =>
     request<ScanResponse>("/scan/upload", { method: "POST", signal, ...json({ files, policy: wire(policy) }) }),
   /** Print report HTML to a PDF on the backend (uses the Edge or Chrome installed there). */

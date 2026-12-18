@@ -18,6 +18,7 @@ import db
 import directory
 import dispatch
 import gate
+import licensing
 import questionnaire
 import store
 import webfetch
@@ -162,6 +163,8 @@ def run(sid: int, actor: str = "scheduler", now: float | None = None) -> dict:
         s = _row(row)
         status, rec_id, missed = "", None, []
         try:
+            if not licensing.status()["active"]:
+                raise ValueError(licensing.status()["message"])
             if s["sourceType"] == "application":
                 app = next((a for a in store.list_applications() if a["id"] == s["sourceRef"]), None)
                 if app is None:

@@ -14,3 +14,6 @@
 .cfg-foot .primary { background:#cfe2ff; }
 .cfg-foot .btns { display:flex; gap:6px; }
 .cfg-note { color:#666; }
+
+.cfg-approved { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; }
+.cfg-approved textarea { font: inherit; resize: vertical; width: 100%; box-sizing: border-box; }

@@ -711,3 +711,58 @@ python falconscan.py --web-url https://www.your-site.com --environment Productio
 **Not covered:** full tracing of data through the program, other server languages, other pages of the site, pages behind sign-in (except the separate signed-in checks above),
 attack testing beyond the separate safe penetration checks above, and server settings that cannot be seen from outside. No findings does not mean an application is secure.
 Tested with made-up projects and test sites, Falcon Scan's own React code and one public static site.
+
+## Desktop applications (C#, Java, C and C++)
+
+Add the source folder or .zip the same way as a web application. It is treated as a desktop application when it holds C or C++
+files, or uses a window toolkit (Windows Forms, WPF, Avalonia, Swing, JavaFX, AWT, SWT).
+
+| Rule | What it reports |
+|---|---|
+| DSK-NET-001 | An outside address built into the program |
+| DSK-NET-002 | Network code whose destination is decided while the program runs |
+| DSK-NET-003 | The program listens for incoming connections |
+| DSK-API-001 | A third-party service library (error reporting, analytics, cloud, payments, messaging, AI) |
+| DSK-LIB-001 | A library added as a built file (.dll, .jar, .lib), with no package record |
+| DSK-LIB-002 | Code loaded while the program runs |
+
+The scan details list the outside addresses, services, libraries and native code found. Limits: source only (compiled files are
+listed, not read) and memory safety in C and C++ is not checked. Run the application and watch its network traffic to confirm what it contacts. 
+
+**Approved list.** In Scan Configuration, enter the domains, libraries, built files and service names you allow, one per line.
+A domain also covers the names under it (`mycompany.com` covers `api.mycompany.com`). Approved items are still listed in the
+scan details but are not flagged. With sign-in on, the list is shared by everyone. The list is never read from the scanned
+project, so an application cannot approve itself.
+
+## Trial and Premium licences
+
+Both plans open every feature; they differ in the end date. Licensing is off until you create your signing key once:
+
+    cd backend
+    python make_license.py init
+    python make_license.py issue --plan trial --name "Panda Test Company"
+    python make_license.py issue --plan premium --name "Panda Test Company" --ends 2027-12-31
+
+A trial lasts 30 days unless `--ends` is given. The key is pasted into the Trial and Premium section of the first page (an
+administrator, when sign-in is on). When a licence ends, saved results can still be read but new scans, fixes and scheduled
+scans stop. Keep the private key in your user folder safe: it is what makes licences. The command-line scanner is not
+licensed, and someone with the source code can remove the check, so sell this as a hosted service if that matters.
+
+**OWASP Desktop App Security Top 10 (2021).** Every item has at least one rule:
+
+| Item | Rules |
+|---|---|
+| DA1 Injections | DSK-INJ-001, DSK-INJ-002, WEB-SQL-002, WEB-CODE-011 |
+| DA2 Broken Authentication and Session Management | DSK-AUTH-001, DSK-AUTH-002 |
+| DA3 Sensitive Data Exposure | DSK-DATA-001, WEB-SEC-001, WEB-CODE-008 |
+| DA4 Improper Cryptography Usage | DSK-CRY-001, WEB-CODE-005, WEB-CODE-006 |
+| DA5 Improper Authorization | DSK-AUTHZ-001, DSK-AUTHZ-002 |
+| DA6 Security Misconfiguration | DSK-CFG-001, DSK-NET-003 |
+| DA7 Insecure Communication | DSK-TLS-001, WEB-NET-001, WEB-NET-002 |
+| DA8 Poor Code Quality | DSK-CODE-001, DSK-LIB-002, WEB-CODE-001 |
+| DA9 Using Components with Known Vulnerabilities | WEB-LIB-001, WEB-LIB-003, DSK-LIB-001 |
+| DA10 Insufficient Logging and Monitoring | DSK-LOG-001, WEB-CODE-016 |
+
+The rules read source code and have been tried on made-up code only. These need other evidence: the settings of the computer it runs on
+(Group Policy, firewall, hardening), whether the built program is signed and obfuscated, secrets left in memory, race conditions and
+most memory faults, monitoring of the logs, and known flaws in C and C++ libraries.
