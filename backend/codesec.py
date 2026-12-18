@@ -8,6 +8,8 @@ this": ordinary code can look like it, and a carefully hidden backdoor will not 
 import json
 import re
 
+import jscs
+
 from modeldriven import _lines, _listed
 
 CSHARP = (".cs", ".cshtml")
@@ -18,7 +20,9 @@ INPUT = (r"(?:\b(?:req|request|ctx\.request|event)\s*\??\.\s*(?:query|params|bod
          r"|\bctx\.(?:query|params)\b|\bRequest\s*(?:\.\s*(?:Query|Form|Params|QueryString|Headers|Cookies|RouteValues)\b|\[)"
          r"|\bsearchParams\.get\s*\(|\bformData\.get\s*\(|\bawait\s+req(?:uest)?\.(?:json|text|formData)\s*\()")
 INPUT_RE = re.compile(INPUT)
-MADE_NUMBER = re.compile(r"\b(?:parseInt|parseFloat|Number|int\.Parse|long\.Parse|Guid\.Parse|Convert\.ToInt\d+)\s*\(")
+# A value that went through one of these is a number, a bare file name or encoded text, and no longer lets a caller change what a query, path or address means.
+MADE_NUMBER = re.compile(r"\b(?:parseInt|parseFloat|Number|int\.Parse|long\.Parse|Guid\.Parse|Convert\.ToInt\d+|Path\.GetFileName|path\.basename|"
+                         r"encodeURIComponent|Uri\.EscapeDataString|WebUtility\.\w*Encode|HtmlEncoder\.Default\.Encode|escapeHtml|Guid\.NewGuid)\s*\(")
 # Repeats are limited throughout, so that a strangely built file cannot make a check run for hours.
 ASSIGNED = re.compile(r"\b(?:const|let|var|string|String)\s+([A-Za-z_$][\w$]{0,80})\s*=\s*([^;\n]{1,300})")
 UNPACKED = re.compile(r"\b(?:const|let|var)\s*\{([^{}]{1,400})\}\s*=\s*(?:await\s+)?([^;\n]{1,300})")
@@ -128,12 +132,39 @@ def _strings(code: str, csharp: bool):
 
 
 # ---- what the request controls -------------------------------------------------------------------------------------------
+CS_ACTION = re.compile(r"\[Http(?:Get|Post|Put|Patch|Delete)\b[^\]]*\]\s*(?:\[[^\]]*\]\s*)*(?:public|protected|internal)\s+(?:async\s+)?[\w<>\[\]?.,\s]+?\s+\w+\s*\(((?:[^()]|\([^()]*\))*)\)")
+CS_PARAM = re.compile(r"\[From(?:Query|Route|Body|Form|Header)\b(?:\([^)]*\))?\]\s*(?:[\w<>?\[\].]+)\s+(\w+)")
+MINIMAL_ROUTE = re.compile(r"\.Map(?:Get|Post|Put|Patch|Delete)\s*\(\s*\$?\"([^\"]*)\"")
+REASSIGNED = re.compile(r"(?<![\w$.\"'])([A-Za-z_$][\w$]{0,80})\s*(\+?=)(?![=>])\s*([^;\n]{1,300})")
+
+
 def _tainted(code: str) -> set[str]:
-    """Names in this file that were given a value straight from a request."""
+    """Names in this file that hold request data: given straight from a request, or from another such name (followed up to six steps).
+    C# parameters marked [FromQuery], [FromRoute], [FromBody], [FromForm] or [FromHeader] and {names} in minimal API routes count too."""
     names = {m.group(1) for m in ASSIGNED.finditer(code) if INPUT_RE.search(m.group(2)) and not MADE_NUMBER.search(m.group(2))}
     for m in UNPACKED.finditer(code):
         if INPUT_RE.search(m.group(2)):
             names |= {part.split(":")[-1].split("=")[0].strip().lstrip(".") for part in m.group(1).split(",")} - {""}
+    names |= {m.group(1) for m in CS_PARAM.finditer(code)}
+    for m in CS_ACTION.finditer(code):          # a plain string parameter of an action is read from the query or the route
+        for param in re.split(r",(?![^<>]*>)", m.group(1)):
+            if "[FromServices" not in param and "[FromServices" not in param:
+                found = re.search(r"(?:^|\s)(?:string|String)\??\s+(\w+)\s*(?:=.*)?$", param.strip())
+                if found:
+                    names.add(found.group(1))
+    for m in MINIMAL_ROUTE.finditer(code):
+        names |= set(re.findall(r"\{(\w+)[^}]*\}", m.group(1)))
+    for _ in range(6):                               # a value copied from a tainted name is tainted too
+        before = len(names)
+        for m in ASSIGNED.finditer(code):
+            if not MADE_NUMBER.search(m.group(2)) and not names.isdisjoint(NAMES.findall(m.group(2))):
+                names.add(m.group(1))
+        for m in REASSIGNED.finditer(code):
+            value = m.group(3)
+            if not MADE_NUMBER.search(value) and (INPUT_RE.search(value) or not names.isdisjoint(NAMES.findall(value))):
+                names.add(m.group(1))
+        if len(names) == before:
+            break
     return names
 
 
@@ -301,6 +332,7 @@ def check(path: str, code: str, raw: str, add, sid: str, jp: list) -> None:
     run = [m.start() for m in RUNS.finditer(code) if _from_request(m.group("arg") or m.group("net") or "", tainted)]
     report(run, "High", "WEB-BD-002", "Request input run as a command or code",
            "passes a value from the request to something that runs commands or code, which lets a caller take over the server")
+    jscs.check(label, path, code, add, sid, jp, tainted, _from_request)          # the checks the other languages already had
     report(found(DISGUISED), "High", "WEB-BD-003", "Hidden or disguised code", "decodes text and runs it, which hides what the code does")
     if len(OBFUSCATED.findall(code)) >= 15:
         report(found(OBFUSCATED)[:1], "High", "WEB-BD-003", "Hidden or disguised code",

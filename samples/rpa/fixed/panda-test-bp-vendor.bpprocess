@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Panda Test Blue Prism process - FIXED example. Made up for testing Falcon Scan; every value is fake. -->
+<process name="Panda Test Vendor Process" version="1.1" bpversion="6.10.0" narrative="Sends the daily report. Owner: Panda Test Finance Automation team.">
+  <stage stageid="s1" name="Start" type="Start"/>
+  <stage stageid="s2" name="Send report" type="Action"><resource object="Utility - Email" action="Send">
+    <inputs><input type="text" name="To" expr="&quot;reports@panda-test.example.invalid&quot;"/><input type="flag" name="Use SSL" expr="True"/></inputs></resource></stage>
+  <stage stageid="s3" name="Query orders" type="Action"><resource object="Data - Database" action="Run Stored Procedure">
+    <inputs><input type="text" name="Procedure" expr="&quot;usp_orders_summary&quot;"/></inputs></resource></stage>
+  <stage stageid="s4" name="Log it" type="Action"><resource object="Utility - Logger" action="Write Log">
+    <inputs><input type="text" name="Text" expr="&quot;report sent&quot;"/></inputs></resource></stage>
+  <stage stageid="s5" name="Handle" type="Recover"/>
+  <stage stageid="s6" name="Raise" type="Exception"/>
+  <stage stageid="s7" name="End" type="End"/>
+</process>

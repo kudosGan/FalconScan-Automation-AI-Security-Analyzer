@@ -259,11 +259,35 @@ def _n8n(base, wf, add, steps):
         if n.get("continueOnFail") is True or str(n.get("onError", "")).startswith("continue"):
             add("Low", "WF-CFG-001", "Errors ignored", f"'{label}' carries on after a failure, so problems can pass unnoticed.", sid, ["nodes", i])
 
+        if t.endswith(".webhook") and str(opts.get("allowedOrigins", "")).strip() == "*":
+            add("Medium", "WF-CFG-004", "Any website allowed to call the webhook", f"'{label}' allows every origin, so any web page can call it from a visitor's browser.",
+                sid, jp + ["options", "allowedOrigins"])
+        community = (t.startswith("n8n-nodes-") or "/n8n-nodes-" in t) and not t.startswith(("n8n-nodes-base.", "n8n-nodes-langchain", "@n8n/"))
+        if community:
+            add("Low", "WF-DEP-001", "Community node", f"'{label}' ({_short(t)}) comes from a community package: unreviewed code that runs inside n8n with access to its credentials.",
+                sid, ["nodes", i, "type"])
+        if re.search(r"(?i)(?:readWriteFile|readBinaryFiles?|writeBinaryFile)$", t) and any(isinstance(params.get(k), str) and "{{" in params[k]
+                                                                                              for k in ("fileSelector", "fileName", "filePath", "path")):
+            add("Medium", "WF-ACT-001", "File path taken from workflow data", f"'{label}' reads or writes a file whose path comes from incoming data, so a caller could choose the file.",
+                sid, jp)
+        elif t.endswith(".n8n") and str(params.get("resource", "")).lower() in ("user", "credential", "audit", "sourcecontrol"):
+            add("Medium", "WF-ACT-001", "n8n administration from a workflow", f"'{label}' uses the n8n API to manage {params.get('resource')}, which gives the workflow administrator power.", sid, jp)
+        elif t.endswith(".executeWorkflow") and "{{" in str(params.get("workflowId", "")):
+            add("Medium", "WF-ACT-001", "Workflow chosen from incoming data", f"'{label}' runs a workflow whose ID comes from data, so a caller could pick which one runs.", sid, jp + ["workflowId"])
+
         flagged = _inspect(sid, label, params, add, jp)
         steps.append({"id": sid, "kind": "trigger" if is_trigger else "action", "name": label, "type": _short(t), "path": f"nodes[{i}] {label}",
                       "depth": 0, "connector": _short(t), "connection": None, "json": {**{k: v for k, v in n.items() if k != "parameters"},
                                                                                          "parameters": _hide(params, flagged)}})
 
+    oauth = [str(n.get("name") or _short(str(n.get("type", "")))) for n in nodes
+             if isinstance(n.get("credentials"), dict) and any("oauth2" in str(k).lower() for k in n["credentials"])]
+    if oauth and any(str(n.get("type", "")).endswith(".webhook") for n in nodes):
+        add("Medium", "WF-ACC-001", "Callers act as the person who connected the account",
+            f"The workflow starts from a webhook and uses personal OAuth connections ({', '.join(oauth[:3])}), so whoever calls it acts with that person's access.",
+            "flow", ["nodes"])
+    if str((wf.get("settings") or {}).get("callerPolicy", "")).lower() == "any":
+        add("Low", "WF-CFG-004", "Any workflow can start this one", "The workflow can be called by any workflow on the server, not only the owner's.", "flow", ["settings", "callerPolicy"])
     pin = wf.get("pinData")
     if isinstance(pin, dict) and pin:
         add("Medium", "WF-CFG-002", "Test data pinned in the workflow",

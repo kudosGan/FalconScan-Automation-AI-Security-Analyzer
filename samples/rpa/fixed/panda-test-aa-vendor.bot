@@ -1,0 +1,20 @@
+{
+  "name": "Panda Test Vendor Bot (fixed)",
+  "description": "Sends the daily invoice summary. Owner: Panda Test Finance Automation team.",
+  "variables": [{"name": "customer", "type": "STRING", "input": true}],
+  "nodes": [
+    {"uid": "1", "commandName": "Try", "packageName": "ErrorHandler",
+     "branches": [{"branchType": "try", "children": [
+        {"uid": "2", "commandName": "Send email", "packageName": "Email",
+         "attributes": [{"name": "to", "value": {"type": "STRING", "string": "reports@panda-test.example.invalid"}}, {"name": "useSsl", "value": {"type": "BOOLEAN", "boolean": true}}]},
+        {"uid": "3", "commandName": "Run stored procedure", "packageName": "Database",
+         "attributes": [{"name": "procedure", "value": {"type": "STRING", "string": "usp_invoice_summary"}},
+                        {"name": "credential", "value": {"type": "CREDENTIAL", "vaultName": "Panda Test Vault"}}]},
+        {"uid": "4", "commandName": "Rest web service", "packageName": "REST",
+         "attributes": [{"name": "uri", "value": {"type": "STRING", "string": "https://billing.panda-test.example.invalid/api"}},
+                        {"name": "verifySsl", "value": {"type": "BOOLEAN", "boolean": true}}]}]},
+       {"branchType": "catch", "children": [
+        {"uid": "5", "commandName": "Log to file", "packageName": "Logger",
+         "attributes": [{"name": "logText", "value": {"type": "STRING", "string": "invoice summary failed for $customer$"}}]}]}]}
+  ]
+}

@@ -47,7 +47,7 @@ def test_solution_zip_yields_one_model_driven_item_and_skips_classic_processes()
     assert [f["filename"] for f in got["flows"]] == ["ClaimsDemo - model-driven.json"]     # the classic .xaml is not read as UiPath
     assert any("classic workflow" in s["reason"] for s in got["skipped"])
     doc = got["flows"][0]["content"]
-    assert doc["solution"] == {"uniqueName": "ClaimsDemo", "version": "1.0.0.4", "managed": False}
+    assert doc["solution"] == {"uniqueName": "ClaimsDemo", "version": "1.0.0.4", "managed": False, "publisher": ""}
     assert dispatch.kind_of(doc) == "dataverse-solution"
     json.dumps(doc)
 

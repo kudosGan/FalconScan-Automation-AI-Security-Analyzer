@@ -10,6 +10,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestTemplate;
+import io.github.bucket4j.Bucket;
 
 @RestController
 @CrossOrigin(origins = "https://shop.panda-test.example.invalid")
@@ -19,6 +20,7 @@ public class ShopController {
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
     private final RestTemplate http = new RestTemplate();
     private Connection db;
+    private final Bucket loginAttempts = Bucket.builder().addLimit(limit -> limit.capacity(5).refillGreedy(5, java.time.Duration.ofMinutes(1))).build();
 
     @GetMapping("/orders")
     public String orders(@RequestParam String customer) throws Exception {
@@ -52,6 +54,9 @@ public class ShopController {
 
     @PostMapping("/login")
     public String login(@RequestParam String username) {
+        if (!loginAttempts.tryConsume(1)) {
+            return "too many attempts";
+        }
         log.info("login attempt for {}", username);
         return "ok";
     }

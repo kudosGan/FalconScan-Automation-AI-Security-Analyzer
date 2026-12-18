@@ -8,19 +8,21 @@ import PencilIcon, { type IconName } from "../components/PencilIcon";
 
 // "Full" means every item of the named public standard has at least one rule and a test; "standard" names it on the card.
 const platforms: { title: string; status: string; text: string; standard?: string }[] = [
-  { title: "Power Automate", status: "Active", text: "Cloud flows and solution .zip files: triggers, actions, connectors, secrets, data flow and DLP policy." },
-  { title: "Model-driven apps", status: "Active", text: "Power Platform solutions: security roles, sensitive columns, auditing, form scripts, plug-in registration and environment variables." },
-  { title: "UiPath", status: "Active", text: "project.json, .xaml workflows and .nupkg packages: credentials, insecure calls, logging and dependencies." },
-  { title: "n8n and Make", status: "Active", text: "Workflow exports: open webhooks, hard-coded secrets, plain HTTP, disabled TLS checks, shell and code steps, SQL built from data and AI services." },
-  { title: "Web applications", status: "Basic checks", text: "Web, Node, Python (Flask, Django, FastAPI), Java (Spring), PHP (Laravel), Go and .NET code checked for secrets, SQL and command injection, unsafe deserialization, path traversal, SSRF, weak crypto, debug settings and possible backdoors, plus package and build pipeline checks and read-only checks of running sites." },
+  { title: "Power Automate", status: "Full", standard: "OWASP Low-Code/No-Code Top 10: 10 of 10 categories checked", text: "Cloud flows and solution .zip files: triggers, actions, connectors, secrets, data flow and DLP policy." },
+  { title: "Model-driven apps", status: "Full", standard: "OWASP Low-Code/No-Code Top 10: 10 of 10 categories checked", text: "Power Platform solutions: security roles, sensitive columns, auditing, form scripts, plug-in registration and environment variables." },
+  { title: "UiPath", status: "Full", standard: "OWASP Low-Code/No-Code Top 10: 10 of 10 categories checked", text: "project.json, .xaml workflows and .nupkg packages: credentials, insecure calls, logging and dependencies." },
+  { title: "n8n and Make", status: "Full", standard: "OWASP Low-Code/No-Code Top 10: 10 of 10 categories checked", text: "Workflow exports: open webhooks, hard-coded secrets, plain HTTP, disabled TLS checks, shell and code steps, SQL built from data and AI services." },
+  { title: "Web applications", status: "Full", standard: "OWASP Top 10 (2021): 10 of 10 categories checked; design review (A04) needs other evidence",
+    text: "JavaScript/TypeScript, C#, Python (Flask, Django, FastAPI), Java (Spring), PHP (Laravel) and Go code: injection, access control, unsafe deserialization, path traversal, SSRF, weak crypto and tokens, sign-in and cookie settings, error handling, logging and possible backdoors, followed through variables. Plus the library check, package and build pipeline checks and read-only checks of running sites. Other languages are reported as not scanned." },
   { title: "API description files", status: "Full", standard: "OWASP API Security Top 10 (2023): 10 of 10 covered",
     text: "OpenAPI and Swagger files: access to other people's records, admin actions, weak sign-in, fields callers should not set, secret fields in answers, size and rate limits, addresses the server may call, error details, old versions and unchecked webhooks." },
   { title: "Cloud setup files", status: "Full", standard: "CIS AWS and Azure Foundations, OWASP Kubernetes Top 10 (2022), CIS Docker Benchmark section 4",
     text: "Terraform, Bicep, Kubernetes, Dockerfile and Docker Compose: open networks and storage, weak encryption and passwords, full permissions, audit logging, key rotation, backups, updates, metadata v1, risky RBAC, network policies, root and privileged containers, and secrets in images. Every item a file can show is checked; 7 account or process items need other evidence." },
   { title: "Libraries and parts list", status: "Full", standard: "OWASP Top 10 Open Source Software Risks (2023): 9 of 10 checked, 1 needs other evidence",
     text: "npm, NuGet, Python, Java, Go, Ruby, PHP and Rust: known vulnerabilities with patch advice, flaws attackers are using and how likely each is to be exploited, deprecated and unmaintained packages, old versions, licences, immature projects, typo and look-alike names, install scripts and unpinned versions, plus a parts list (SBOM). Online parts run only when chosen." },
-  { title: "MCP servers and AI agents", status: "Active", text: "MCP configs and agent definitions: risky tools, auto-approval, exposed secrets and unsafe prompts." },
-  { title: "Automation Anywhere and Blue Prism", status: "Basic checks", text: "Exports are scanned for secrets and plain-HTTP addresses. Vendor-specific rules are not yet built." },
+  { title: "MCP servers and AI agents", status: "Full", standard: "OWASP Low-Code/No-Code Top 10: 10 of 10 categories checked; also AI agent risks such as prompt injection and excessive agency", text: "MCP configs and agent definitions: risky tools, auto-approval, exposed secrets and unsafe prompts." },
+  { title: "Automation Anywhere and Blue Prism", status: "Full", standard: "OWASP Low-Code/No-Code Top 10: 10 of 10 categories checked, on made-up exports so far",
+    text: "Bots and processes: hard-coded secrets and http:// addresses, named accounts, powerful system actions, data sent to personal mailboxes or file-sharing services, certificate checks switched off, ignored errors, queries built from variables, code downloaded at run time, test addresses and logging. Not yet tried on real exports." },
 ];
 
 const risks: { icon: IconName; title: string; text: string }[] = [
@@ -58,9 +60,7 @@ export default function Landing() {
 
       <section id="platforms" className="band">
         <h2>What it scans</h2>
-        <p className="legend muted"><span className="pill full">Full</span> every item of the named public standard that a file can show has a rule and a test; the rest are listed as needing other evidence.{" "}
-          <span className="pill on">Active</span> rules written for that product's own format.{" "}
-          <span className="pill basic">Basic checks</span> common mistakes only, such as typed-in passwords and plain HTTP; not a full review.</p>
+        <p className="legend muted"><span className="pill full">Full</span> every category of the named public standard has rules and tests. What a file cannot show is listed as needing other evidence, and a card says so when it has only been tried on made-up files.</p>
         <div className="cards">
           {platforms.map((p) => (
             <div key={p.title} className="card">

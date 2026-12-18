@@ -61,9 +61,9 @@ export default function PlatformsTab() {
           <p className="muted">{count(aiRules)} rules in {aiRules.length} categories. These read configuration files only. Checks on prompt-injection and data-exposure paths are
             heuristics based on tool names and descriptions, so treat them as combinations to review rather than proven exploits.</p>
           {table(aiRules)}
-          <h3 className="coverage-title">Checked today: RPA files (UiPath, plus basic checks for Automation Anywhere and Blue Prism)</h3>
-          <p className="muted">{count(rpaRules)} rules in {rpaRules.length} categories. The UiPath-specific rules (UIP-) read project.json and .xaml workflows. For Automation Anywhere and Blue Prism only the shared
-            RPA- rules apply, using value checks that do not depend on the vendor file layout, which has not been verified against real exports.</p>
+          <h3 className="coverage-title">Checked today: RPA files (UiPath, Automation Anywhere and Blue Prism)</h3>
+          <p className="muted">{count(rpaRules)} rules in {rpaRules.length} categories. The UiPath-specific rules (UIP-) read project.json and .xaml workflows. For Automation Anywhere and Blue Prism the shared
+            RPA- rules and the vendor-aware rules (named accounts, powerful actions, risky destinations, certificate checks, ignored errors, injection, run-time downloads, descriptions, test addresses, logging) apply. These follow the documented file layouts and have only been tried on made-up files, not on real exports.</p>
           {table(rpaRules)}
         </>
       )}

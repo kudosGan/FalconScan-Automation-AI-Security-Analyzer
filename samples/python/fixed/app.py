@@ -10,12 +10,15 @@ import requests
 import yaml
 from flask import Flask, abort, redirect, render_template, request, send_from_directory, url_for
 from flask_cors import CORS
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 from flask_login import login_required
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
 app = Flask(__name__)
 CORS(app, origins=["https://shop.panda-test.example.invalid"])
+limiter = Limiter(get_remote_address, app=app)
 log = logging.getLogger("panda")
 ALLOWED_PREVIEW = {"docs": "https://docs.panda-test.example.invalid/"}
 SIGNING_KEY_FILE = "/run/secrets/jwt_key"
@@ -77,6 +80,7 @@ def me():
 
 
 @app.route("/login", methods=["POST"])
+@limiter.limit("5 per minute")
 def login():
     log.info("login attempt for %s", request.form.get("username"))
     stored = generate_password_hash(request.form["password"])

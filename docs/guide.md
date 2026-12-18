@@ -177,10 +177,50 @@ code or PowerShell, `UIP-DB-001` SQL built by concatenation, `UIP-LOG-001` secre
 Secret values are hidden in results, reports and SARIF. Automatic fixes: `http://` to `https://`, and dependency minimums to exact `[x.y.z]`.
 Samples: `samples/Panda Test UiPath - project.json`, `Panda Test UiPath - Main.xaml`, `Panda Test UiPath - clean.xaml` (synthetic, fake credentials).
 
-**Automation Anywhere (.bot, .atmx) and Blue Prism (.bprelease, .bpobject, .bpprocess): basic checks only.** The vendor file layouts have not been
-verified against real exports, so these files get schema-free value checks: credential-looking names with literal values, token shapes,
-connection-string passwords, plain-HTTP addresses and shell commands (plus Blue Prism Code stages). Treat the output as a first pass, and send a
-real export if you want vendor-specific rules added.
+**Automation Anywhere (.bot, JSON) and Blue Prism (.bpprocess, .bprelease, XML), measured against the OWASP Low-Code/No-Code Top 10.**
+Every file first gets the schema-free value checks: credential-looking names with literal values, token shapes, connection-string
+passwords, plain-HTTP addresses and shell commands (plus Blue Prism Code stages). Then vendor-aware rules read the structure the vendors
+document: Automation Anywhere nodes (`commandName`, `packageName` and a list of attributes) and Blue Prism stages (type, data type,
+exposure, resource object and action, inputs). Names are matched loosely because exports differ between product versions.
+**They have only been tried on made-up files, not on real exports**, so keep a person's review for anything that matters, and send a real
+export (with the secrets removed) if you want the rules tested on it. `rules.OWASP_LCNC_RPA` lists the rules for each category:
+
+| Category | Rule | What it reports |
+|---|---|---|
+| LCNC-01 Account impersonation | `RPA-ACC-001` | A hard-coded user name that looks like a named person or `DOMAIN\user` next to a login or run-as setting. Which accounts run each bot is also something to check in the control room |
+| LCNC-02 Authorization misuse | `RPA-ACT-001` | Registry, account, service and Active Directory actions, recursive deletes, `net user`, `schtasks`, `Set-ExecutionPolicy` and similar commands |
+| LCNC-03 Data leakage | `RPA-DATA-001` | Personal mailboxes, plain `ftp://`, and file-sharing, paste, chat or tunnel services as destinations |
+| LCNC-04 Authentication and secure communication | `RPA-NET-001`, `RPA-NET-002` | `http://` addresses; certificate, SSL or TLS checks switched off (for example `verifySsl` false, `Use SSL` false, `ignoreCertErrors` true) |
+| LCNC-05 Security misconfiguration | `RPA-CFG-001` | Errors ignored: `continueOnError`, a Try block with an empty Catch, Blue Prism Recover and Resume with no exception or alert |
+| LCNC-06 Injection handling | `RPA-INJ-001`, `RPA-CODE-001` | `$variables$` inside an SQL statement or script (Automation Anywhere) and SQL joined with `&` and a data item (Blue Prism); shell commands |
+| LCNC-07 Vulnerable and untrusted components | `RPA-DEP-001` | Code downloaded and run at once (High); `pip install`, `npm install`, `Invoke-WebRequest` and similar at run time (Medium) |
+| LCNC-08 Data and secret handling | `RPA-SEC-001`, `RPA-SEC-002` | Hard-coded credentials; a Blue Prism password data item exposed as environment or session data |
+| LCNC-09 Asset management | `RPA-GOV-001`, `RPA-GOV-002` | No description or owner note; addresses of test or development systems (`dev`, `test`, `uat`, `staging`, `sandbox`...) |
+| LCNC-10 Logging and monitoring | `RPA-LOG-001` | Blue Prism stages with logging switched off; a password written to a log; a long bot or process with no error handling |
+
+`samples/rpa/risky` holds one Automation Anywhere bot and one Blue Prism process that show every category, and `samples/rpa/fixed` the same
+two fixed.
+
+**Every low-code and AI platform covers all ten categories of the OWASP Low-Code/No-Code Top 10.** The catalogue maps each rule to one
+category (`LCNC-SEC-01` to `10`), and `rules.LCNC_PLATFORMS` lets you list the categories each platform covers; a test fails if any platform
+drops below 10 of 10. The rules that completed each platform:
+
+| Platform | Rule | Category | What it reports |
+|---|---|---|---|
+| Power Automate | `PA-CON-004` | 01 Account impersonation | A flow that can be started by a request but uses the author's own connection, so every caller acts with the author's access |
+| Power Automate | `PA-ACT-005` | 06 Injection | A `query`, `sql` or `$filter` parameter built from dynamic content such as `@{triggerBody()...}` |
+| Model-driven apps | `MD-GOV-001` | 09 Asset management | A solution that belongs to the default publisher, or has none |
+| n8n | `WF-ACC-001` | 01 Account impersonation | A webhook workflow with a personal OAuth connection (callers act as that person) |
+| n8n | `WF-ACT-001` | 02 Authorization misuse | File paths, workflow IDs or n8n administration controlled by incoming data |
+| n8n | `WF-CFG-004` | 05 Security misconfiguration | A webhook that allows every origin; a workflow that any other workflow may call |
+| n8n | `WF-DEP-001` | 07 Untrusted components | Community nodes |
+| MCP servers and AI agents | `AG-MCP-009` | 01 Account impersonation | A server that runs with a personal access token |
+| MCP servers and AI agents | `AG-GOV-001` | 09 Asset management | An agent with no description or owner |
+| MCP servers and AI agents | `AG-LOG-001` | 10 Logging and monitoring | An agent that can act but has no logging, auditing or tracing setting |
+
+Make blueprints share the n8n categories that apply to them (open webhooks, ignored errors, code and shell steps, SQL built from data, AI
+services); the four n8n rules above read n8n exports only. Coverage means each category has at least one rule: it does not mean every
+way of breaking it is checked, and the rules for Automation Anywhere and Blue Prism have only been tried on made-up files.
 
 Not covered yet: Orchestrator assets, queues and robot configuration, Config.xlsx, Power Apps, and live testing.
 
@@ -407,7 +447,40 @@ and TLS 1.0/1.1; `ParseUnverified`, unsigned tokens and `jwt.Parse` without a si
 RC4; `math/rand` for tokens; secrets in logs; `Access-Control-Allow-Origin: *` and allow-all CORS; `gin.DebugMode` and
 `net/http/pprof`; and POST, PUT, PATCH or DELETE routes in a file with no authentication middleware. Go's standard library cannot run
 code when loading data and does not fetch XML entities, so those checks do not apply. `_test.go` files are checked for secrets only.
-`samples/go/risky/main.go` shows each problem and `samples/go/fixed/main.go` the same service fixed. Kotlin, Ruby, Rust and other
+`samples/go/risky/main.go` shows each problem and `samples/go/fixed/main.go` the same service fixed.
+
+**Design and authentication checks in every language** (JavaScript/TypeScript, C#, Python, Java, PHP and Go), one pattern table per
+language for the same checks: sign-in cookies without `Secure` or `HttpOnly` (`WEB-CODE-012`); a sign-in or token address with no rate
+limiter or account lock-out anywhere in the project (`WEB-CODE-013`); tokens created without an expiry (`WEB-CODE-014`); stack traces,
+database errors or the developer error page sent to users (`WEB-CODE-015`; the developer page inside an `IsDevelopment()` check is
+accepted); empty `catch` blocks, `except: pass` and empty `if err != nil {}` (`WEB-CODE-016`, Low); the whole request saved into a record,
+such as `Model.create(req.body)`, `Model(**request.json)`, `User::create($request->all())`, `$guarded = []` or `fields = '__all__'`
+(`WEB-CODE-017`); and uploads with no visible check of type or size (`WEB-CODE-018`). These look for patterns, so they point at code to
+review. `samples/design/risky` holds one file per language showing all seven, and `samples/design/fixed` the same files fixed.
+
+**JavaScript/TypeScript and C#** get the same checks as the other four languages, and follow request data further. A value is followed
+through up to six copies (`const a = req.query.id; const b = a.trim(); let c = b + 'x'`), including reassignments and `+=`. In C#,
+parameters marked `[FromQuery]`, `[FromRoute]`, `[FromBody]`, `[FromForm]` or `[FromHeader]`, plain `string` parameters of an action
+with `[HttpGet]`, `[HttpPost]` and so on, and the `{names}` of minimal API routes count as request data. `parseInt`, `Number`,
+`path.basename`, `Path.GetFileName`, `encodeURIComponent`, `Uri.EscapeDataString` and HTML encoders end the trace. New findings:
+`node-serialize`, `BinaryFormatter`, `NetDataContractSerializer`, `LosFormatter` and Json.NET `TypeNameHandling` other than None
+(`WEB-CODE-001`); `fs.*`, `res.sendFile`, `File.*`, `PhysicalFile` and `FileStream` with a path from the request (`WEB-CODE-003`;
+`res.sendFile` with a `root` option and paths checked with `startsWith` or `GetFullPath` are accepted); `errorhandler()`, serving
+`__dirname` as static files, GraphiQL or introspection left on, and in `web.config` or `appsettings.json` `debug="true"`,
+`customErrors Off`, page tracing, cookies without `Secure`/`HttpOnly` and `DetailedErrors` (`WEB-CODE-004`); MD5 or SHA-1 of
+passwords, `createCipher`, DES, RC2, ECB mode, bcrypt cost under 10 and `Rfc2898DeriveBytes` with 1000 or fewer than 100,000
+iterations (`WEB-CODE-005`); `Math.random()` and `new Random()` for tokens (`WEB-CODE-006`); `res.redirect` and `Redirect` of a request
+value, unless `startsWith('/')` or `Url.IsLocalUrl` is checked (`WEB-CODE-007`); secrets in `console.log`, loggers and structured
+log templates such as `{Password}` (`WEB-CODE-008`); `csrf: false`, `[IgnoreAntiforgeryToken]` and `DisableAntiforgery()`
+(`WEB-CODE-009`); `noent: true`, `DtdProcessing.Parse`, `XmlUrlResolver` and `XmlTextReader` without DTD processing off
+(`WEB-CODE-010`); and shell commands put together from text (`WEB-CODE-011`). `samples/javascript` and `samples/csharp` hold a risky
+and a fixed version of each.
+
+**Web applications are measured against the OWASP Top 10 (2021).** `rules.OWASP_WEB` lists the rules for each category, A01 to A10:
+JavaScript/TypeScript, C#, Python, Java, PHP and Go code (A01, A02, A03, A04, A05, A07, A08, A09, A10), the optional library check
+(A06) and the read-only check of a running site. Falcon Scan still cannot show whether an application's design is sound (A04 also
+needs a design review or threat model), whether a flaw can really be reached, or anything that depends on running the code. Values
+passed between files or stored in objects are not followed, and Ruby, Kotlin, Rust and other languages are listed as not scanned. Kotlin, Ruby, Rust and other
 program files are still listed as **not scanned** (`WEB-COV-001`).
 To try these checks, upload `samples/Panda Test .NET.zip` (made-up, deliberately unsafe code).
 

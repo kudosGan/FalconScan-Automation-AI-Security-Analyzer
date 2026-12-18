@@ -153,14 +153,15 @@ def read_solution(names: dict, read) -> tuple[dict | None, list[dict]]:
     except ValueError as e:
         return None, [{"file": "customizations.xml", "reason": str(e)}]
 
-    solution = {"uniqueName": "", "version": "", "managed": None}
+    solution = {"uniqueName": "", "version": "", "managed": None, "publisher": None}
     manifest = read("solution.xml", MAX_FILE_BYTES) if "solution.xml" in names else None
     if manifest is not None:
         try:
             man = _xml(manifest)
             sm = (_all(man, "SolutionManifest") or [man])[0]
             solution = {"uniqueName": _val(sm, "UniqueName"), "version": _val(sm, "Version"),
-                        "managed": {"1": True, "0": False}.get(_val(sm, "Managed"))}
+                        "managed": {"1": True, "0": False}.get(_val(sm, "Managed")),
+                        "publisher": _val(_kid(sm, "Publisher"), "UniqueName") if _kid(sm, "Publisher") is not None else ""}
         except ValueError as e:
             skipped.append({"file": "solution.xml", "reason": str(e)})
 
@@ -566,6 +567,11 @@ def scan_dataverse(filename: str, content: dict, policy: dict | None = None) -> 
     _check_plugins(rows("pluginAssemblies"), rows("pluginSteps"), out)
     _check_env(rows("environmentVariables"), out)
     out.steps[0]["kind"] = "flow"
+    publisher = sol.get("publisher")
+    if publisher is not None and (not publisher or re.match(r"(?i)^(default\s*publisher|defaultpublisher)", publisher)):
+        out.add("Low", "MD-GOV-001", "Solution belongs to the default publisher",
+                "The solution is owned by the environment's default publisher (or has none), so nobody in particular is responsible for it. "
+                "Create your own publisher and record the owner and purpose.", "flow", ["solution", "publisher"])
     if sol.get("managed") is False:
         out.add("Low", "MD-ALM-001", "Solution is unmanaged",
                 "This is an unmanaged export. That is normal in development; deploy a managed one to test and production.", "flow", ["solution", "managed"])

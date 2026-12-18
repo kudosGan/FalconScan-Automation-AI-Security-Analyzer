@@ -30,6 +30,8 @@ import pycode
 import javacode
 import phpcode
 import gocode
+import jscs
+import weakdesign
 import webfetch
 import secretmask
 from modeldriven import (JS_EVAL, JS_HTML, JS_POSTMESSAGE, JS_STORAGE, _lines, _listed, _secret_values, _strip_comments)
@@ -378,6 +380,7 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None =
     if low.endswith(".sql"):
         codesec.check_sql_file(label, text, add, sid, jp)
         return
+    weakdesign.check(label, path, code, add, sid, jp)                       # cookies, token expiry, errors, mass assignment, uploads
     if low.endswith(codesec.CSHARP):
         codesec.check(path, code, text, add, sid, jp)
         return
@@ -397,6 +400,7 @@ def _scan_file(path: str, f: dict, add, sid: str, jp: list, locks: list | None =
         javacode.check(label, path, _strip_comments(text), add, sid, jp)    # Java: methods split by braces, request data followed inside each
         return
     if low.endswith(".config") or (low.endswith(".json") and base.startswith("appsettings")):
+        jscs.check_config(label, text, add, sid, jp)
         trusted = [m.start() for m in codesec.NET_TRUST_CERT.finditer(text)]
         if trusted:
             add("Medium", "WEB-NET-002", "TLS certificate checking disabled",
@@ -463,6 +467,7 @@ def _scan_code(filename: str, content: dict, add) -> tuple[str, str, str, list, 
             f"{len(templates)} Helm template file(s) were not checked: {_listed(templates, 4)}. Helm fills these in before use, so their settings cannot be judged here. "
             "Run 'helm template' and scan the result.", "flow", ["templates"])
     cloudconf.project_checks(files, add)                 # network policies across every Kubernetes file
+    weakdesign.project(files, add)                       # a sign-in route but no limit on attempts anywhere
     unread = [u for u in content.get("unread") or [] if isinstance(u, dict)]
     if unread:
         add("Medium", "WEB-COV-001", "Part of the application was not scanned",
@@ -858,6 +863,7 @@ FIXES.update(codesec.FIXES)
 FIXES.update(supplychain.FIXES)
 FIXES.update(apispec.FIXES)
 FIXES.update(containerconf.FIXES)
+FIXES.update(weakdesign.FIXES)
 FIXES.update({
     "WEB-CODE-001": ["Never load pickle, marshal or full YAML from data you did not create. Use JSON, or yaml.safe_load."],
     "WEB-CODE-003": ["Take only a file name (secure_filename or basename), join it to a fixed folder, and check the result stays inside it.",
@@ -889,6 +895,7 @@ scanner.ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in {
     "WEB-CODE-009": ("SameSite cookies", "Use SameSite=Lax or Strict session cookies as an extra layer."),
     "WEB-CODE-010": ("Use JSON", "Accept JSON instead of XML where you can."),
     "WEB-CODE-011": ("Library instead of a command", "Use a Python library for the task instead of calling a program."),
+    **weakdesign.ALTERNATIVES,
 }.items()})
 scanner.EXAMPLES.update(codesec.EXAMPLES)
 scanner.EXAMPLES.update(supplychain.EXAMPLES)

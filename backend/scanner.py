@@ -227,6 +227,12 @@ ALTERNATIVES["PA-DLP-002"] = {"title": "Keep the groups apart with a controlled 
 ]}
 
 
+import lcncgaps  # noqa: E402  (guidance for the rules that complete the OWASP Low-Code/No-Code Top 10)
+
+FIXES.update(lcncgaps.FIXES)
+ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in lcncgaps.ALTERNATIVES.items()})
+
+
 def _dlp_findings(add, connectors: set, dlp: dict) -> None:
     """Compare the flow's connectors with a DLP policy: {business, nonBusiness, blocked: [names], defaultGroup}."""
     key = lambda x: str(x).lower().removeprefix("shared_")
@@ -447,6 +453,15 @@ def scan_flow(flow: dict, policy: dict | None = None) -> dict:
             add("Low", "PA-GOV-003", "Premium connector",
                 f"'{api_name}' needs a premium licence; confirm it is approved.", "flow", ["connectors"])
 
+    embedded = [r for r, ref in (props.get("connectionReferences") or {}).items()
+                if isinstance(ref, dict) and str(ref.get("source") or ref.get("runtimeSource") or "").lower() == "embedded"]
+    request_triggers = [t for t in triggers.values() if isinstance(t, dict) and t.get("type") == "Request"]
+    if embedded and request_triggers:
+        add("Medium" if any(t.get("kind") == "Http" for t in request_triggers) else "Low", "PA-CON-004",
+            "Flow acts as its author for every caller",
+            f"The flow can be started by a request and uses the author's own connection ({', '.join(sorted(embedded)[:3])}), so everyone who "
+            "triggers it acts with the author's access. Use run-only user connections or a service account.", "flow", ["connectors"])
+
     for name, a in actions:
         if c := _connector(a):
             connectors.add(c)
@@ -477,6 +492,12 @@ def scan_flow(flow: dict, policy: dict | None = None) -> dict:
                 add("Medium", "PA-ACT-004", "Email sent to a personal mailbox",
                     f"Recipient(s) {', '.join(sorted(hits))} are consumer addresses; company data may leave managed mail.",
                     f"action:{name}", ["inputs", "parameters", bad_key] if bad_key else ["inputs", "parameters"])
+        dynamic = re.compile(r"@\{|@concat\(|@triggerBody|@triggerOutputs|@outputs\(|@body\(|@variables\(", re.I)
+        for qkey, qval in (inputs.get("parameters") or {}).items():
+            if re.fullmatch(r"(?i)query|sql|querytext|statement|\$filter|filterquery|\$search|\$expand", str(qkey)) and isinstance(qval, str) and dynamic.search(qval):
+                add("Medium" if re.fullmatch(r"(?i)query|sql|querytext|statement", str(qkey)) else "Low", "PA-ACT-005", "Query built from dynamic content",
+                    f"'{qkey}' puts dynamic content straight into the query text, so incoming data can change what the query does.",
+                    f"action:{name}", ["inputs", "parameters", qkey])
         if (a.get("runtimeConfiguration") or {}).get("secureData") is None and a.get("type") == "Http":
             add("Low", "PA-CFG-001", "Secure inputs/outputs not enabled", "HTTP action values appear in run history.", f"action:{name}", ["runtimeConfiguration"])
         if a.get("type") in ("Terminate",) and (inputs.get("runStatus") == "Succeeded"):

@@ -103,6 +103,10 @@ EXAMPLES: dict[str, dict] = {
     "RPA-NET-001": {"before": 'EndPoint="http://api.partner.example.com/v1/orders"', "after": 'EndPoint="https://api.partner.example.com/v1/orders"'},
     "UIP-PRJ-001": {"before": '"UiPath.System.Activities": "24.10.5"', "after": '"UiPath.System.Activities": "[24.10.5]"'},
 }
+import rpavendor
+
+FIXES.update(rpavendor.FIXES)
+ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in rpavendor.ALTERNATIVES.items()})
 scanner.FIXES.update(FIXES)
 scanner.ALTERNATIVES.update(ALTERNATIVES)
 scanner.EXAMPLES.update(EXAMPLES)
@@ -408,11 +412,12 @@ def _generic(base, content, kind, add):
         raise ValueError("The file is too large to analyse.")
     platform = "Automation Anywhere" if kind == "automation-anywhere" else "Blue Prism"
     values: list[tuple[str, str, str]] = []      # (where, name, value)
-    fmt = "text"
+    fmt, parsed, root = "text", None, None
     s = text.lstrip("﻿").lstrip()
     if s.startswith(("{", "[")):
         try:
-            values.extend(_json_values(json.loads(s)))
+            parsed = json.loads(s)
+            values.extend(_json_values(parsed))
             fmt = "json"
         except ValueError:
             pass
@@ -447,6 +452,11 @@ def _generic(base, content, kind, add):
 
     matches: list[dict] = []
     seen: set = set()
+
+    def vendor(severity, rule, title, detail, where, value):
+        matches.append({"where": where, "name": "check", "value": value})
+        add(severity, rule, title, detail, "flow", ["matches", len(matches) - 1, "value"])
+
     for where, name, val in values:
         for rule, sev, title, detail, secret in value_issues(name, val):
             shown = REDACTED if secret else _clip(val)
@@ -456,14 +466,20 @@ def _generic(base, content, kind, add):
             seen.add(sig)
             matches.append({"where": where, "name": name, "value": shown})
             add(sev, rule, title, detail, "flow", ["matches", len(matches) - 1, "value"])
+    read = 0
+    if fmt == "json" and platform == "Automation Anywhere":
+        read = rpavendor.check_aa(parsed, vendor)
+    elif fmt == "xml" and platform == "Blue Prism":
+        read = rpavendor.check_bp(root, vendor)
     if fmt == "xml" and platform == "Blue Prism" and code_stages:
         matches.append({"where": "stage[type=Code]", "name": "count", "value": str(code_stages)})
         add("Low", "RPA-CODE-002", "Embedded code or script step", f"{code_stages} Code stage(s) run custom code inside this process.", "flow", ["matches", len(matches) - 1, "value"])
     steps = [{"id": "flow:config", "kind": "flow", "name": "Export file", "type": "Metadata", "path": "flow", "depth": 0,
               "connector": None, "connection": None,
               "json": {"file": content.get("name"), "platform": platform, "format": fmt, "characters": len(text), "matches": matches,
-                       "note": "Basic checks only; this vendor format has not been verified against real exports."}}]
-    return base, platform, f"{platform} export (basic checks)", steps, {"Format": fmt}
+                       "note": "The vendor-aware checks follow the documented layout and have been tried on made-up files only, not on real exports.",
+                       "commandsOrStagesRead": read}}]
+    return base, platform, f"{platform} export", steps, {"Format": fmt}
 
 
 def autofix_http(text: str) -> tuple[str, list[str]]:

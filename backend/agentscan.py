@@ -186,6 +186,10 @@ EXAMPLES: dict[str, dict] = {
     "AG-MCP-007": {"before": '"env": { "NODE_TLS_REJECT_UNAUTHORIZED": "0" }', "after": '"env": { }'},
     "AG-AGT-002": {"before": '"require_approval": "never"', "after": '"require_approval": "always"'},
 }
+import lcncgaps
+
+FIXES.update({k: v for k, v in lcncgaps.FIXES.items() if k.startswith("AG-")})
+ALTERNATIVES.update({k: {"title": t, "steps": [s]} for k, (t, s) in lcncgaps.ALTERNATIVES.items() if k.startswith("AG-")})
 scanner.FIXES.update(FIXES)
 scanner.ALTERNATIVES.update(ALTERNATIVES)
 scanner.EXAMPLES.update(EXAMPLES)
@@ -505,6 +509,8 @@ def scan_agent(filename: str, content: dict, policy: dict | None = None) -> dict
                     f"The container is started with {', '.join(sorted(set(reasons)))}.", where, ["args"])
         env = cfg.get("env") if isinstance(cfg.get("env"), dict) else {}
         for k, v in env.items():
+            if re.search(r"(?i)personal[_-]?access[_-]?token|(?:^|_)PAT$|user[_-]?token|personal[_-]?token", str(k)):
+                add("Low", "AG-MCP-009", "MCP server acts as a person", f"env.{k} is a personal access token, so the server and the agent act with one person's access.", where, ["env", k])
             if (str(k) in ("NODE_TLS_REJECT_UNAUTHORIZED", "PYTHONHTTPSVERIFY") and str(v) == "0") or \
                (re.search(r"(SSL|TLS).*VERIFY|VERIFY.*(SSL|TLS)", str(k), re.I) and str(v).lower() in ("0", "false", "no", "off")):
                 add("High", "AG-MCP-007", "TLS certificate checking disabled", f"env.{k} turns certificate checking off.", where, ["env", k])
@@ -612,6 +618,12 @@ def scan_agent(filename: str, content: dict, policy: dict | None = None) -> dict
         add("High" if untrusted else "Medium", "AG-AGT-005", "Private data can leave through a tool",
             f"The agent may read private data ({', '.join(private[:3])}) and send data out ({', '.join(exfil[:3])})"
             f"{' while also reading untrusted content' if untrusted else ''}.", "flow", [where_key])
+
+    if kind == "agent" and not any(str(root.get(k) or "").strip() for k in ("description", "owner", "instructions_summary", "metadata", "purpose")):
+        add("Low", "AG-GOV-001", "Agent has no description or owner", "The agent definition says nothing about its purpose or who owns it.", "flow", ["name"] if "name" in root else [])
+    if acting and not re.search(r"(?i)\b(?:logging|audit|trac(?:e|ing)|telemetry|observab\w*|monitor\w*)\b", str(root)):
+        add("Low", "AG-LOG-001", "No logging or tracing for tool calls",
+            f"The agent can use {', '.join(acting[:3])}, and nothing in the file turns on logging, auditing or tracing of tool calls.", "flow", [where_key])
 
     # ---- shape the result like a flow scan ----
     disabled, override = clean_policy(policy)

@@ -144,7 +144,7 @@ def test_automation_anywhere_style_json_is_checked_without_a_schema():
     r = dispatch.scan_any("a.bot", dispatch.wrap_text("a.bot", json.dumps(bot)))
     assert {"RPA-SEC-001", "RPA-NET-001"} <= rules_of(r) and r["metadata"]["Platform"] == "Automation Anywhere"
     assert "Hunter2hunter2" not in json.dumps(r)
-    assert "not been verified" in r["steps"][0]["json"]["note"]
+    assert "made-up files only" in r["steps"][0]["json"]["note"]
 
 
 def test_blue_prism_style_xml_is_checked_without_a_schema():

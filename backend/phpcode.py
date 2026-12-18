@@ -109,6 +109,8 @@ class _Block:
     def dirty(self, expr: str) -> bool:
         if CLEANER.match(expr):
             return False
+        # PHP itself makes an upload's temporary path, size and error code; only its 'name' and 'type' come from the user
+        expr = re.sub(r"\$_FILES\s*\[[^\]]*\]\s*\[\s*['\"](?:tmp_name|size|error)['\"]\s*\]", "0", expr)
         expr = self._neutral(expr)
         if SOURCE.search(expr):
             return True
