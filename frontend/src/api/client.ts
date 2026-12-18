@@ -1,5 +1,5 @@
 import type {
-  AccountState, AdminUser, AuditEntry, AuditVerify, Bootstrap, DirectoryInfo, Env, Flow, FlowResult, FixResult, PentestConfig, PentestRun, QAssist, QAssistStatus, QDefinition, QPlan, QReport, QState, QStatus, QTemplate, IssueState, License, LoginInfo, Policy, Role, Rule, ScanRecord,
+  AccountState, AdminUser, AuditEntry, AuditVerify, Bootstrap, DirectoryInfo, Env, Flow, FlowResult, FixResult, PentestConfig, PentestRun, QAssist, QAssistStatus, QDefinition, QPlan, QReport, QState, QStatus, QTemplate, IssueState, License, Order, OrderReceipt, OrderRequest, PlanInfo, LoginInfo, Policy, Role, Rule, ScanRecord,
   ScanResponse, Schedule, SchedulesResponse, SessionUser, SolutionFlows, TicketConfig, TicketLink,
 } from "../types";
 
@@ -37,6 +37,11 @@ export const api = {
   flows: (env: string, admin: boolean) => request<Flow[]>(`/environments/${env}/flows?admin=${admin}`),
   flow: (env: string, id: string, admin: boolean) => request<unknown>(`/environments/${env}/flows/${id}?admin=${admin}`),
   rules: () => request<Rule[]>("/rules"),
+  plans: () => request<PlanInfo>("/plans"),
+  order: (order: OrderRequest) => request<OrderReceipt>("/orders", { method: "POST", ...json(order) }),
+  orders: () => request<Order[]>("/admin/orders"),
+  orderPaid: (id: string) => request<Order[]>(`/admin/orders/${encodeURIComponent(id)}/paid`, { method: "POST" }),
+  orderDelete: (id: string) => request<Order[]>(`/admin/orders/${encodeURIComponent(id)}`, { method: "DELETE" }),
   license: () => request<License>("/license"),
   activateLicense: (key: string) => request<License>("/admin/license", { method: "PUT", ...json({ key }) }),
   scanUpload: (files: { filename: string; content: unknown }[], policy?: Policy, signal?: AbortSignal) =>

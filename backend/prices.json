@@ -1,0 +1,7 @@
+{
+  "currency": "CAD",
+  "plans": {
+    "individual": { "label": "Individual", "seats": 1, "monthly": 49, "yearly": 530 },
+    "organisation": { "label": "Organisation", "seats": 10, "monthly": 490, "yearly": 5300 }
+  }
+}

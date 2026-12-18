@@ -3,12 +3,15 @@
     python make_license.py init
     python make_license.py issue --plan trial --name "Panda Test Company"            (30 days)
     python make_license.py issue --plan premium --name "Panda Test Company" --ends 2027-12-31
+    python make_license.py access                   (once: five owner and tester keys with no end date)
 
 The private key is kept outside the project, in your user folder. Keep a safe copy and never share or commit it.
 """
 import argparse
+import hashlib
 import json
 import pathlib
+import secrets
 import sys
 from datetime import date, timedelta
 
@@ -32,6 +35,32 @@ def init() -> None:
     print(f"Licensing is now ON.\nPrivate key (keep secret, back it up): {PRIVATE_KEY_FILE}\nPublic key: {licensing.PUBLIC_KEY_FILE}")
 
 
+ACCESS_KEY_LIST = pathlib.Path.home() / ".falconscan" / "access-keys.txt"
+ACCESS_KEY_COUNT = 5
+# Without 0, O, 1, l and I, which are easy to mistake for each other. Capital and small letters count as different.
+ACCESS_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+ACCESS_GROUPS = (4, 4, 4, 4, 5)
+
+
+def _spaced(key: str) -> str:
+    parts, at = [], 0
+    for size in ACCESS_GROUPS:
+        parts.append(key[at:at + size])
+        at += size
+    return " ".join(parts)
+
+
+def access() -> None:
+    """The keys themselves stay in your user folder; the project gets only their fingerprints."""
+    if ACCESS_KEY_LIST.exists() or licensing.ACCESS_KEYS_FILE.exists():
+        sys.exit("Access keys already exist, so nothing was changed.")
+    keys = ["".join(secrets.choice(ACCESS_ALPHABET) for _ in range(licensing.ACCESS_LENGTH)) for _ in range(ACCESS_KEY_COUNT)]
+    ACCESS_KEY_LIST.parent.mkdir(parents=True, exist_ok=True)
+    ACCESS_KEY_LIST.write_text("".join(f"{n}. {_spaced(k)}\n" for n, k in enumerate(keys, 1)), encoding="ascii")
+    licensing.ACCESS_KEYS_FILE.write_text("".join(hashlib.sha256(k.encode()).hexdigest() + "\n" for k in keys), encoding="ascii")
+    print(f"{ACCESS_KEY_COUNT} access keys saved in {ACCESS_KEY_LIST}")
+
+
 def issue(plan: str, name: str, ends: str | None) -> str:
     if not PRIVATE_KEY_FILE.exists():
         sys.exit("Run 'python make_license.py init' first.")
@@ -48,6 +77,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Create Falcon Scan licence keys.")
     sub = ap.add_subparsers(dest="command", required=True)
     sub.add_parser("init")
+    sub.add_parser("access")
     i = sub.add_parser("issue")
     i.add_argument("--plan", choices=licensing.PLANS, required=True)
     i.add_argument("--name", required=True)
@@ -55,6 +85,8 @@ def main() -> None:
     a = ap.parse_args()
     if a.command == "init":
         init()
+    elif a.command == "access":
+        access()
     else:
         print(issue(a.plan, a.name, a.ends))
 

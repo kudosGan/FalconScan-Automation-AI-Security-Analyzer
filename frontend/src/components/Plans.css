@@ -7,3 +7,7 @@
 .plan-panel ul { margin: 0 0 8px; padding-left: 20px; }
 .plan-key { display: flex; gap: 8px; align-items: flex-start; }
 .plan-key textarea { flex: 1; font-family: monospace; resize: vertical; }
+.plan-prices { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.plan-price { flex: 1 1 200px; display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.plan-price button { padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--navy); font-weight: 600; cursor: pointer; }
+.plan-price button:disabled { cursor: default; opacity: 0.6; }

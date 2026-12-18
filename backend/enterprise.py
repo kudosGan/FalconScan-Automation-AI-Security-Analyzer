@@ -34,7 +34,7 @@ CSRF_HEADER = "x-falcon-csrf"
 SAFE = {"GET", "HEAD", "OPTIONS"}
 LOCAL_USER = {"id": 0, "username": "local", "displayName": "Local user", "role": "admin", "active": True,
               "createdAt": None, "lastLogin": None, "locked": False}
-PUBLIC = {("GET", "/license"), ("GET", "/account/state"), ("POST", "/account/login"), ("POST", "/account/setup"),
+PUBLIC = {("GET", "/license"), ("GET", "/plans"), ("POST", "/orders"), ("GET", "/account/state"), ("POST", "/account/login"), ("POST", "/account/setup"),
           ("GET", "/account/github/start"), ("GET", "/account/github/callback")}
 AUDITED = {("POST", "/scan/upload"): "scan.run", ("POST", "/scan"): "scan.run.live", ("POST", "/gate"): "gate.run",
            ("POST", "/fix"): "fix.generate", ("POST", "/report/pdf"): "report.pdf", ("POST", "/solution/extract"): "solution.import",
@@ -79,7 +79,7 @@ async def gate_middleware(request: Request, call_next):
     request.state.user, request.state.token = user, token
     if method not in SAFE and request.headers.get(CSRF_HEADER) != "1":
         return JSONResponse({"detail": "Missing request header."}, status_code=403)
-    if (method, path) not in PUBLIC:
+    if (method, path) not in PUBLIC and not (method == "GET" and path.startswith("/download/")):
         if user is None:
             return JSONResponse({"detail": "Sign in required."}, status_code=401)
         if user.get("mfaSetupRequired") and not path.startswith("/account/"):

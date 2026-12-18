@@ -57,7 +57,14 @@ export type Rule = {
 export type CustomRule = { id: string; title: string; severity: Severity; text: string; fix: string; enabled: boolean };
 export type Policy = { name: string; disabled: string[]; severity: Record<string, Severity>; custom?: CustomRule[]; approved?: string[] };
 
-export type License = { enforced: boolean; plan: "trial" | "premium" | null; name: string; ends: string | null; daysLeft: number | null; active: boolean; message: string };
+export type License = { enforced: boolean; plan: "trial" | "premium" | null; name: string; ends: string | null; daysLeft: number | null; active: boolean; message: string; warning: string };
+
+export type PlanInfo = { selling: boolean; downloadReady: boolean };
+export type OrderRequest = { buyer: "individual" | "organisation"; period: "monthly" | "yearly"; product: "browser" | "desktop";
+  organisation: string; name: string; email: string; phone: string; address: string; country: string };
+export type OrderReceipt = { id: string; amount: number; currency: string; period: string; seats: number; product: string; email: string };
+export type Order = OrderRequest & { id: string; created: string; seats: number; amount: number; currency: string; paid: string | null;
+  ends: string | null; keys: string[]; emailed: string | null; emailError: string; daysLeft: number | null; state: string };
 
 export type IssueStatus = "Open" | "In progress" | "Fixed" | "Accepted risk" | "Noise";
 export const ISSUE_STATUSES: IssueStatus[] = ["Open", "In progress", "Fixed", "Accepted risk", "Noise"];

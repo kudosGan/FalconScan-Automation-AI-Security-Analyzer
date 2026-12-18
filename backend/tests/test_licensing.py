@@ -40,3 +40,14 @@ def test_an_edited_or_made_up_key_is_refused(on):
     other = make_license.issue("premium", "Panda Test Company", None).split(".")[1]
     for key in (f"{prefix}.{other}.{signature}", "FS1.abc.def", ""):
         assert on.put("/admin/license", json={"key": key}).status_code == 400
+
+
+def test_five_access_keys_open_the_app_and_only_their_fingerprints_are_kept(on, tmp_path, monkeypatch):
+    monkeypatch.setattr(make_license, "ACCESS_KEY_LIST", tmp_path / "access-keys.txt")
+    make_license.access()
+    keys = [line.split(". ", 1)[1] for line in (tmp_path / "access-keys.txt").read_text().splitlines()]
+    assert len(keys) == 5 and all([len(g) for g in k.split()] == [4, 4, 4, 4, 5] and k.replace(" ", "").isalnum() for k in keys)
+    assert not any(k.replace(" ", "") in licensing.ACCESS_KEYS_FILE.read_text() for k in keys)
+    for key in keys:
+        assert on.put("/admin/license", json={"key": key}).json()["active"]
+    assert on.put("/admin/license", json={"key": "A" * 21}).status_code == 400

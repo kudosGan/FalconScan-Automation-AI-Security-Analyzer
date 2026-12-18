@@ -1,10 +1,10 @@
 import "./Landing.css";
+import { useEffect } from "react";
 import AppLink, { LIVE_APP, LOCAL_APP } from "../components/AppLink";
 import Logo from "../components/Logo";
 import SiteHeader from "../components/SiteHeader";
 import { BRAND, TUTORIAL_URL } from "../brand";
 import { useSession } from "../context/SessionContext";
-import Plans from "../components/Plans";
 import PencilIcon, { type IconName } from "../components/PencilIcon";
 
 // "Full" means every item of the named public standard has at least one rule and a test; "standard" names it on the card.
@@ -46,6 +46,8 @@ export default function Landing() {
   const { authEnabled, user, staticSite } = useSession();
   const local = staticSite && (!LIVE_APP || LOCAL_APP);      // this public website has no application of its own behind it
   const cta = staticSite && !LIVE_APP ? { to: "#local", text: "Run it on your PC" } : !authEnabled || user ? { to: "/workbench", text: "Open workbench" } : { to: "/login", text: "Login to start scanning" };
+  // Coming from another page with an address such as /#how, the section exists only after this page is drawn.
+  useEffect(() => { if (window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView(); }, []);
   return (
     <div className="site">
       <SiteHeader />
@@ -57,12 +59,9 @@ export default function Landing() {
         <p>Check automations, AI agents, web applications, API description files and cloud setup files for hard-coded secrets, insecure connections, risky actions and known library flaws. Get a fix for each finding, and reports for approval before go-live.</p>
         <AppLink className="btn big" to={cta.to}>{cta.text}</AppLink>{" "}
         <a className="btn big ghost" href="#platforms">See what it scans</a>{" "}
-        <a className="btn big ghost" href="#plans">Trial and Premium</a>{" "}
         <a className="btn big ghost" href={TUTORIAL_URL} target="_blank" rel="noopener noreferrer">Tutorial: learn Falcon Scan</a>
         {staticSite && LOCAL_APP && <p className="hero-note">Login opens Falcon Scan running on your own PC. Not installed yet? See <a href="#local">Run it on your PC</a>.</p>}
       </section>
-
-      <Plans />
 
       <section id="platforms" className="band">
         <h2>What it scans</h2>

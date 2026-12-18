@@ -1,0 +1,6 @@
+.orders { max-width: 860px; margin: 0 auto; }
+.order-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.order-state { margin-left: auto; font-size: 13px; font-weight: 600; }
+.order-state.renewal, .order-state.waiting { color: #9a6700; }
+.order-state.ended { color: var(--high); }
+.order-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }

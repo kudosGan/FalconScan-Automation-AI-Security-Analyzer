@@ -10,6 +10,10 @@ import { IssueProvider } from "./context/IssueContext";
 import { AppLayout, SimpleLayout } from "./components/Layouts";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Landing from "./pages/Landing";
+import Orders from "./pages/Orders";
+import PlansPage from "./pages/PlansPage";
+import DesktopApp from "./pages/DesktopApp";
+import LicenseNotice from "./components/LicenseNotice";
 import Connect from "./pages/Connect";
 import Scanner from "./pages/Scanner";
 import Results from "./pages/Results";
@@ -52,12 +56,16 @@ export default function App() {
   return (
     <BrowserRouter>
       <SessionProvider>
+        <LicenseNotice />
         <Routes>
           <Route path="/" element={<Landing />} />
+          <Route path="/plans" element={<PlansPage />} />
+          <Route path="/desktop" element={<DesktopApp />} />
           <Route path="/login" element={<LoginRoute />} />
           <Route element={<Protected />}>
             <Route element={<SimpleLayout />}>
               <Route path="/connect" element={<Connect />} />
+              <Route path="/orders" element={<Orders />} />
             </Route>
             <Route path="/workbench" element={<Workbench />} />
             <Route element={<AppLayout />}>

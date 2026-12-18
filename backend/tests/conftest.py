@@ -20,6 +20,7 @@ def isolated_db(tmp_path, monkeypatch):
     """Every test gets its own empty database file and the real clock."""
     import licensing                                    # a key file on the developer's computer must not affect tests
     monkeypatch.setattr(licensing, "PUBLIC_KEY_FILE", tmp_path / "no-license-key.txt")
+    monkeypatch.setattr(licensing, "ACCESS_KEYS_FILE", tmp_path / "no-access-keys.txt")
     import accounts
     import db
     monkeypatch.setenv("FALCON_DB", str(tmp_path / "falcon-test.db"))

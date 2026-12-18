@@ -5,6 +5,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import auth
+import billing
 import pp_client
 import activetest
 import agentscan  # noqa: F401  (registers the AI rule guidance)
@@ -28,6 +29,7 @@ app = FastAPI(title="Falcon Scan - Automation & AI Security Analyzer")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"],
                    allow_methods=["*"], allow_headers=["*"])
 enterprise.install(app)    # sign-in, roles, shared data, audit log, schedules and tickets
+app.include_router(billing.router)   # Premium orders and the desktop download
 
 
 def _guard(fn, *a, **kw):

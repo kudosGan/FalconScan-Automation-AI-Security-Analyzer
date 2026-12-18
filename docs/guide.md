@@ -743,7 +743,7 @@ Both plans open every feature; they differ in the end date. Licensing is off unt
     python make_license.py issue --plan trial --name "Panda Test Company"
     python make_license.py issue --plan premium --name "Panda Test Company" --ends 2027-12-31
 
-A trial lasts 30 days unless `--ends` is given. The key is pasted into the Trial and Premium section of the first page (an
+A trial lasts 30 days unless `--ends` is given. The key is pasted into the Trial and Premium page (header link) (an
 administrator, when sign-in is on). When a licence ends, saved results can still be read but new scans, fixes and scheduled
 scans stop. Keep the private key in your user folder safe: it is what makes licences. The command-line scanner is not
 licensed, and someone with the source code can remove the check, so sell this as a hosted service if that matters.
@@ -766,3 +766,55 @@ licensed, and someone with the source code can remove the check, so sell this as
 The rules read source code and have been tried on made-up code only. These need other evidence: the settings of the computer it runs on
 (Group Policy, firewall, hardening), whether the built program is signed and obfuscated, secrets left in memory, race conditions and
 most memory faults, monitoring of the logs, and known flaws in C and C++ libraries.
+
+## Selling Premium and the desktop app
+
+Prices are in `backend/prices.json` (individual: CAD 49 a month or 530 a year; organisation, 10 licences: CAD 490 or 5,300).
+
+**Once, before the first sale**
+
+1. `cd backend` then `python make_license.py init`. This switches licensing on for this installation too, so then issue
+   yourself a key: `python make_license.py issue --plan premium --name "Your name"` (no end date) and paste it in the
+   Trial and Premium page. Back up `~/.falconscan/license_private.pem`; never share it.
+2. Build the desktop download: `pip install pyinstaller`, `npm run build` in `frontend/`, then `python build_desktop.py`
+   in `backend/`. Rebuild after every change you want buyers to get.
+
+**Each sale**
+
+1. The buyer chooses a price under Premium and sends the order form. No card or bank details are asked for.
+2. Open **Orders and payments**, email your invoice and collect the money.
+3. Press **Mark paid**. The buyer is emailed their key file when a mail account is set up (below); otherwise press
+   **Download key file** and attach it yourself. A desktop buyer saves the file next to `FalconScan.exe`.
+
+**Download.** The **Desktop app** icon in the header lets anyone download the program; it does not scan without a key.
+
+**Email.** Set these before starting the server (use an app password, and never save it in the project):
+`FALCON_SMTP_HOST`, `FALCON_SMTP_PORT` (587 or 465), `FALCON_SMTP_USER`, `FALCON_SMTP_PASSWORD`, `FALCON_SMTP_FROM`,
+and `FALCON_PUBLIC_URL` (the address buyers use).
+
+**Renewals.** The buyer sees a reminder 7 days before a monthly licence ends and 30 days before a longer one; the desktop
+app also shows a Windows message when it starts and daily. After the end date new scans stop and saved results stay
+readable. The Orders page marks orders "Renewal due"; when the money arrives press **Renewal paid** and the new keys are sent.
+A monthly buyer therefore needs a new key each month.
+
+**Limits**
+
+- The order page works only where the Falcon Scan server runs. The public website shows prices but takes no orders, and
+  download links work for buyers only once the server has an address they can reach.
+- A key is checked without contacting you: it cannot count computers (an organisation's 10 keys could be copied) and
+  cannot be cancelled before its end date.
+- The licence check keeps honest buyers to their dates. Someone determined can get around it.
+- The `.exe` is not code-signed, so Windows will warn buyers when they first run it.
+- Orders hold names, emails and addresses. They are kept in the encrypted database; delete those you no longer need.
+
+### Owner and tester access keys
+
+`python make_license.py access` (once) makes five keys of 21 letters and digits (grouped 4-4-4-4-5, capitals matter) with no end date, saved in
+`~/.falconscan/access-keys.txt`. The project holds only their fingerprints (`backend/access_keys.sha256`), which the desktop
+build includes. Give a tester one key; they paste it on the Trial and Premium page or save it as `licence-key.txt` next to
+`FalconScan.exe`. A key cannot be cancelled in copies already built: delete its line and rebuild to leave it out of new ones.
+Never put the keys themselves in the repository.
+
+**Installing.** The zip holds `Setup.exe`, which copies the program to `%LOCALAPPDATA%\Programs\FalconScan` (no
+administrator rights) and adds Desktop and Start menu icons. Windows does not allow a program to pin itself to the taskbar:
+right-click the desktop icon, *Show more options*, *Pin to taskbar*. To remove it, delete that folder and the two icons.

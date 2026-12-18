@@ -1,0 +1,6 @@
+.order-form { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; margin-bottom: 8px; }
+.order-form label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+.order-form input, .order-form select { padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: var(--fg); }
+.order-buttons { display: flex; gap: 8px; }
+.order-buttons button, .order-form > button { padding: 7px 16px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--fg); cursor: pointer; }
+.order-buttons button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }

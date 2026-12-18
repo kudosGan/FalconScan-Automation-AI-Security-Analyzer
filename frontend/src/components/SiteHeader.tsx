@@ -1,6 +1,6 @@
 import "./SiteHeader.css";
-import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import AppLink, { LIVE_APP } from "./AppLink";
 import Logo from "./Logo";
 import PencilIcon, { type IconName } from "./PencilIcon";
@@ -61,6 +61,9 @@ const MENUS: Menu[] = [
 
 export default function SiteHeader() {
   const { authEnabled, user, staticSite } = useSession();
+  const { pathname } = useLocation();
+  // The section links point into the landing page, so from another page they need its address in front.
+  const link = (href: string) => (href.startsWith("#") && pathname !== "/" ? import.meta.env.BASE_URL + href : href);
   const [open, setOpen] = useState<number | null>(null);
   const bar = useRef<HTMLElement>(null);
 
@@ -72,7 +75,7 @@ export default function SiteHeader() {
   }, []);
 
   // With sign-in switched off on the server there is nothing to log in to, so the button goes straight in.
-  const action = staticSite && !LIVE_APP ? { to: "#local", text: "Run it on your PC" }
+  const action = staticSite && !LIVE_APP ? { to: link("#local"), text: "Run it on your PC" }
     : !authEnabled ? { to: "/workbench", text: "Open workbench" }
     : user ? { to: "/workbench", text: "Open workbench" } : { to: "/login", text: "Login" };
 
@@ -81,7 +84,9 @@ export default function SiteHeader() {
       <Link to="/" className="brand"><Logo size={36} /> <span>{BRAND.name}<small>{BRAND.tagline}</small></span></Link>
       <nav className="site-nav" aria-label="Main">
         {MENUS.map((m, i) => (
-          <div key={m.label} className={"site-menu" + (open === i ? " open" : "")} onMouseEnter={() => setOpen(i)} onMouseLeave={() => setOpen(null)}>
+          <Fragment key={m.label}>
+          {m.label === "Company" && <Link className="site-link" to="/plans">Trial and Premium</Link>}
+          <div className={"site-menu" + (open === i ? " open" : "")} onMouseEnter={() => setOpen(i)} onMouseLeave={() => setOpen(null)}>
             <button type="button" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)}>{m.label} <span className="caret">{open === i ? "▴" : "▾"}</span></button>
             {open === i && (
               <div className="mega" style={{ gridTemplateColumns: `repeat(${m.columns.length}, minmax(190px, 1fr))` }}>
@@ -89,7 +94,7 @@ export default function SiteHeader() {
                   <div key={c.heading}>
                     <h4>{c.heading}</h4>
                     {c.items.map((it) => (
-                      <a key={it.label} href={it.href} onClick={() => setOpen(null)} {...(it.href.startsWith("https://") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+                      <a key={it.label} href={link(it.href)} onClick={() => setOpen(null)} {...(it.href.startsWith("https://") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
                         <span className="ico"><PencilIcon name={it.icon} size={18} /></span>
                         <span>{it.label}{it.note && <small>{it.note}</small>}</span>
                       </a>
@@ -99,8 +104,15 @@ export default function SiteHeader() {
               </div>
             )}
           </div>
+          </Fragment>
         ))}
       </nav>
+      <Link className="desktop-link" to="/desktop" title="Download the desktop app" aria-label="Download the desktop app">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4M12 7v6m-3-2 3 2 3-2" />
+        </svg>
+        <span>Desktop app</span>
+      </Link>
       <AppLink className="btn login-btn" to={action.to}>{action.text}</AppLink>
     </header>
   );

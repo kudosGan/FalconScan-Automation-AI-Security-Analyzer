@@ -58,3 +58,6 @@ Thumbs.db
 desktop.ini
 .idea/
 dist-site/
+
+# ---- Desktop download built by backend/build_desktop.py ----
+dist-desktop/
